@@ -731,6 +731,7 @@
                         Orientation="Horizontal"
                         Spacing="{StaticResource FlyoutStandardSpacing}">
                         <ProgressRing
+                            AutomationProperties.Name="{x:Bind ScanningMonitorsTextBlock.Text, Mode=OneWay}"
                             Width="16"
                             Height="16"
                             IsActive="{x:Bind ViewModel.ShowBackgroundScanningIndicator, Mode=OneWay}"
