@@ -30,6 +30,7 @@ namespace PowerDisplay.Common.Services
         private readonly List<Monitor> _monitors = new();
         private readonly Dictionary<string, Monitor> _monitorLookup = new(MonitorIdComparer.Instance);
         private readonly SemaphoreSlim _discoveryLock = new(1, 1);
+        private readonly object _monitorSnapshotLock = new();
         private readonly DisplayRotationService _rotationService = new();
         private readonly DisplayRefreshRateService _refreshRateService = new();
 
@@ -105,17 +106,19 @@ namespace PowerDisplay.Common.Services
                 var discoveredMonitors = await DiscoverFromAllControllersAsync(cancellationToken);
 
                 // Update collections
-                _monitors.Clear();
-                _monitorLookup.Clear();
-
                 var sortedMonitors = discoveredMonitors
                     .OrderBy(m => m.MonitorNumber)
                     .ToList();
 
-                _monitors.AddRange(sortedMonitors);
-                foreach (var monitor in sortedMonitors)
+                lock (_monitorSnapshotLock)
                 {
-                    _monitorLookup[monitor.Id] = monitor;
+                    _monitors.Clear();
+                    _monitorLookup.Clear();
+                    _monitors.AddRange(sortedMonitors);
+                    foreach (var monitor in sortedMonitors)
+                    {
+                        _monitorLookup[monitor.Id] = monitor;
+                    }
                 }
 
                 // Controllers leave Orientation at its default (0) during discovery; query the
@@ -131,6 +134,24 @@ namespace PowerDisplay.Common.Services
             {
                 _discoveryLock.Release();
             }
+        }
+
+        /// <summary>
+        /// Returns canonical IDs of active QueryDisplayConfig displays that the most
+        /// recent discovery pass did not materialize (for example because DDC/CI
+        /// capabilities were unavailable). Blacklisted displays are omitted.
+        /// </summary>
+        public IReadOnlyList<string> GetUnresolvedActiveDisplayIds()
+        {
+            // Never wait for asynchronous discovery from a dispatcher callback.
+            Monitor[] discovered;
+            lock (_monitorSnapshotLock)
+            {
+                discovered = _monitors.ToArray();
+            }
+
+            var inventory = DisplayConfigInventory.GetAllMonitorDisplayInfo().Values;
+            return MonitorDiscoveryGap.FindUnresolvedIds(inventory, discovered, _blacklistService.IsBlocked);
         }
 
         /// <summary>
@@ -711,8 +732,11 @@ namespace PowerDisplay.Common.Services
                 _ddcController?.Dispose();
                 _wmiController?.Dispose();
 
-                _monitors.Clear();
-                _monitorLookup.Clear();
+                lock (_monitorSnapshotLock)
+                {
+                    _monitors.Clear();
+                    _monitorLookup.Clear();
+                }
                 _disposed = true;
             }
         }
