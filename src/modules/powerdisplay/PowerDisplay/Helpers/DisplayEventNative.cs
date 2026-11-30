@@ -83,6 +83,8 @@ internal static partial class DisplayEventNative
         public uint DeviceType;
         public uint Reserved;
         public Guid ClassGuid;
+        // The native Unicode structure includes a trailing WCHAR, even for an empty name.
+        public ushort Name;
     }
 
     [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW")]

@@ -197,10 +197,10 @@ public partial class MainViewModel
                 }
             }))
         {
-            tcs.TrySetResult();
+            tcs.TrySetCanceled(new CancellationToken(canceled: true));
         }
 
-        await tcs.Task.ConfigureAwait(false);
+        await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         if (unresolved.Count == 0)
         {
