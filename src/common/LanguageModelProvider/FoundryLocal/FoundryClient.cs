@@ -154,7 +154,29 @@ internal sealed class FoundryClient
             }
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            try
+            {
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: false);
+                    }
+
+                    using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await process.WaitForExitAsync(cleanupCts.Token).ConfigureAwait(false);
+                }
+                catch (Exception cleanupEx) when (cleanupEx is InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)
+                {
+                    Logger.LogWarning($"[FoundryClient] Could not stop timed-out CLI process: {cleanupEx.Message}");
+                }
+
+                throw;
+            }
 
             for (var i = 0; i < 30; i++)
             {
@@ -370,8 +392,31 @@ internal sealed class FoundryClient
             }
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var output = await process.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
-            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            string output;
+            try
+            {
+                output = await process.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: false);
+                    }
+
+                    using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await process.WaitForExitAsync(cleanupCts.Token).ConfigureAwait(false);
+                }
+                catch (Exception cleanupEx) when (cleanupEx is InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)
+                {
+                    Logger.LogWarning($"[FoundryClient] Could not stop timed-out CLI process: {cleanupEx.Message}");
+                }
+
+                throw;
+            }
 
             return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output)
                 ? JsonDocument.Parse(output)
