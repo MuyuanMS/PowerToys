@@ -102,7 +102,7 @@
             VerticalAlignment="Stretch"
             Background="Transparent"
             Foreground="Transparent"
-            IsTabStop="False"
+            IsTabStop="True"
             ResizeBehavior="PreviousAndNext"
             ResizeDirection="Columns" />
 
