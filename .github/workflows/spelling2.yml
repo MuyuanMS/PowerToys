@@ -1,6 +1,7 @@
 name: PR52343 authentic original retry validation
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - validation/pr52343-original-retry-20261202-0730
@@ -9,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: pr52343-authentic-original-061978841607dccce21c554ddef376307c0eb879
+  cancel-in-progress: false
 
 env:
   DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
