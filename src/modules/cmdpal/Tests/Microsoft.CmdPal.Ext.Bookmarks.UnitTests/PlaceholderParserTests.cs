@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
@@ -132,6 +132,40 @@ public class PlaceholderParserTests
     public void ParsePlaceholders_NullInput_ThrowsArgumentNullException()
     {
         Assert.ThrowsException<ArgumentNullException>(() => _parser.ParsePlaceholders(null!, out _, out _));
+    }
+
+    [TestMethod]
+    public void ParsePlaceholders_UnmatchedOpenBraceBeforeValidPlaceholder_FindsValidPlaceholder()
+    {
+        // Arrange
+        var input = "https://example.com/?filter={\"a\":{query}}";
+
+        // Act
+        var result = _parser.ParsePlaceholders(input, out var head, out var placeholders);
+
+        // Assert
+        Assert.IsTrue(result);
+        Assert.AreEqual("https://example.com/?filter={\"a\":", head);
+        Assert.AreEqual(1, placeholders.Count);
+        Assert.AreEqual("query", placeholders[0].Name);
+        Assert.AreEqual(33, placeholders[0].Index);
+    }
+
+    [TestMethod]
+    public void ParsePlaceholders_ManyNestedOpenBraces_DoesNotAllocateForEachCandidate()
+    {
+        var input = new string('{', 4096) + "query}";
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+
+        var result = _parser.ParsePlaceholders(input, out var head, out var placeholders);
+
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.IsTrue(result);
+        Assert.AreEqual(new string('{', 4095), head);
+        Assert.AreEqual(1, placeholders.Count);
+        Assert.AreEqual("query", placeholders[0].Name);
+        Assert.AreEqual(4095, placeholders[0].Index);
+        Assert.IsTrue(allocatedBytes < 1024 * 1024, $"Allocated {allocatedBytes} bytes for nested opening braces.");
     }
 
     [TestMethod]
