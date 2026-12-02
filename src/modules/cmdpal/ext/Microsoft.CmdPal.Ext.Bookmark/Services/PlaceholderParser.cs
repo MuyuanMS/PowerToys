@@ -38,6 +38,9 @@ public class PlaceholderParser : IPlaceholderParser
                 break;
             }
 
+            // Earlier opening braces would include another '{' in their names and cannot be valid.
+            openBrace = input.LastIndexOf('{', closeBrace - 1, closeBrace - openBrace);
+
             // Extract potential placeholder name
             var placeholderContent = input.Substring(openBrace + 1, closeBrace - openBrace - 1);
 

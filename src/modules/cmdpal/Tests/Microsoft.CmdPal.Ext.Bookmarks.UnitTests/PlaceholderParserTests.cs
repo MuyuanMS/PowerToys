@@ -152,6 +152,23 @@ public class PlaceholderParserTests
     }
 
     [TestMethod]
+    public void ParsePlaceholders_ManyNestedOpenBraces_DoesNotAllocateForEachCandidate()
+    {
+        var input = new string('{', 4096) + "query}";
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+
+        var result = _parser.ParsePlaceholders(input, out var head, out var placeholders);
+
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.IsTrue(result);
+        Assert.AreEqual(new string('{', 4095), head);
+        Assert.AreEqual(1, placeholders.Count);
+        Assert.AreEqual("query", placeholders[0].Name);
+        Assert.AreEqual(4095, placeholders[0].Index);
+        Assert.IsTrue(allocatedBytes < 1024 * 1024, $"Allocated {allocatedBytes} bytes for nested opening braces.");
+    }
+
+    [TestMethod]
     public void Placeholder_Equality_WorksCorrectly()
     {
         // Arrange
