@@ -1065,8 +1065,9 @@ namespace PowerDisplay.Common.Drivers.DDC
                             $"{MaxVerifiedWriteAttempts} attempts (target={value}, " +
                             $"observed={verification.ObservedValue?.ToString(CultureInfo.InvariantCulture) ?? "none"}, " +
                             $"error={DdcErrorClassifier.Format(verification.ErrorCode)})");
-                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
-                        return MonitorOperationResult.Success();
+                        return MonitorOperationResult.Failure(
+                            $"Could not confirm VCP 0x{vcpCode:X2} after {MaxVerifiedWriteAttempts} write attempts",
+                            verification.ErrorCode);
                     }
                 }
 

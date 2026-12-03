@@ -102,6 +102,32 @@ public sealed class DdcCiControllerVerifiedWriteTests
     }
 
     [TestMethod]
+    public async Task SetBrightness_MaxCompat_PersistentMismatch_FailsWithoutRefreshingKnownGood()
+    {
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        var reader = new RecordingVcpReader(
+            VcpReadAttempt.Success(80, 100),
+            VcpReadAttempt.Success(80, 100),
+            VcpReadAttempt.Success(80, 100));
+        var writer = new RecordingVcpWriter(
+            VcpWriteAttempt.Success(),
+            VcpWriteAttempt.Success(),
+            VcpWriteAttempt.Success());
+
+        using var controller = new DdcCiController(store, reader, NoDelay, writer)
+        {
+            MaxCompatibilityMode = true,
+        };
+
+        var result = await controller.SetBrightnessAsync(CreateMonitor(), 60);
+
+        Assert.IsFalse(result.IsSuccess);
+        Assert.AreEqual(3, writer.CallCount);
+        Assert.AreEqual(3, reader.CallCount);
+        Assert.AreEqual(80, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+    }
+
+    [TestMethod]
     public async Task SetBrightness_MaxCompat_TransientReadbackErrors_RetriesReadBeforeRewriting()
     {
         var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
