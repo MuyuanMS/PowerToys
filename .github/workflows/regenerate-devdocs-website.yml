@@ -1,67 +1,72 @@
-# Builds the Dev Docs website from doc/devdocs with docmd and publishes it to GitHub Pages.
-#
-# The generated site is uploaded as a Pages artifact and deployed directly. It is never
-# committed to the repo, so doc/devdocs-website/site stays untracked (see .gitignore).
-#
-# Requires GitHub Pages to be enabled with "Source: GitHub Actions" under the repository
-# Settings -> Pages.
-name: Publish Dev Docs Website
+name: Verify original Monaco input for PR52533
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'doc/devdocs/**'
-      - 'doc/devdocs-website/**'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Allow only one Pages deployment at a time and let an in-progress deploy finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
-  build:
+  download:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Full history so docmd's git plugin can resolve per-page "last updated" dates.
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: latest
-
-      - name: Build static site with docmd
-        working-directory: doc/devdocs-website
-        # docmd is pinned in package.json; dependencies are installed fresh each run.
+      - name: Download exact original payload
+        shell: bash
         run: |
-          npm install
-          npm run build
+          mkdir payload
+          curl --fail --show-error --location \
+            --output payload/monaco-editor-0.57.0.tgz \
+            --write-out '%{url_effective}' \
+            https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.57.0.tgz \
+            > payload/download-origin.txt
+      - name: Verify original lockfile integrity and package identity
+        shell: python
+        run: |
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import tarfile
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+          origin = "https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.57.0.tgz"
+          expected = "sha512-5BkI9KGoqrNvBGUe15/QlZq3OooZ8WLg1AxTpaqHRCP3HNpzPPZKE2EDz8M7c+VRmCeUw1Brp4cx/PWm3kI/5A=="
+          payload = pathlib.Path("payload/monaco-editor-0.57.0.tgz")
+          data = payload.read_bytes()
+          actual = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+          if actual != expected:
+              raise RuntimeError("Payload differs from the exact upstream lockfile integrity")
+          if pathlib.Path("payload/download-origin.txt").read_text().strip() != origin:
+              raise RuntimeError("Download did not retain the original registry URL")
+          with tarfile.open(payload, "r:gz") as archive:
+              stream = archive.extractfile("package/package.json")
+              if stream is None:
+                  raise RuntimeError("Package identity is missing")
+              package = json.load(stream)
+          if package["name"] != "monaco-editor" or package["version"] != "0.57.0":
+              raise RuntimeError("Unexpected package identity")
+          receipt = {
+              "schemaVersion": 1,
+              "source_repository": "microsoft/PowerToys",
+              "source_head": "f34eaf3cab622bf62057c52f803ec08ef17b5a01",
+              "source_lockfile": "src/Monaco/package-lock.json",
+              "origin_url": origin,
+              "expected_integrity": expected,
+              "actual_integrity": actual,
+              "package_name": package["name"],
+              "package_version": package["version"],
+              "payload_bytes": len(data),
+              "payload_sha256": hashlib.sha256(data).hexdigest(),
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+          }
+          pathlib.Path("payload/provenance.json").write_text(json.dumps(receipt, indent=2) + "\n")
+      - name: Retain verified original bytes and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          path: doc/devdocs-website/site
-          # v4+ excludes dotfiles by default; keep docmd's generated .nojekyll.
-          include-hidden-files: true
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
+          name: original-monaco-pr52533
+          path: payload/
+          if-no-files-found: error
+          retention-days: 7
