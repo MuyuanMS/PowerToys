@@ -186,7 +186,7 @@ void template_folder::rescan_template_folder(bool create_if_missing)
         g_template_folder_cache.folder_path = folder_key;
         g_template_folder_cache.last_write_time = folder_attr.ftLastWriteTime;
         g_template_folder_cache.templates = scanned;
-        g_template_folder_cache.valid = true;
+        g_template_folder_cache.valid = mtime_cacheable;
     }
 
     list_of_templates = std::move(scanned);

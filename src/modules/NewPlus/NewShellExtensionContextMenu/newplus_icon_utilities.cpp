@@ -17,6 +17,7 @@ namespace
     {
         FILETIME desktop_ini_mtime{};
         std::wstring icon_resource;
+        bool cacheable = false;
     };
 
     std::mutex g_icon_cache_mutex;
@@ -284,11 +285,12 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
         if (folder_attrs != INVALID_FILE_ATTRIBUTES &&
             (folder_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)) != 0)
         {
-            if (is_mtime_safe_to_cache(desktop_ini_attr.ftLastWriteTime))
+            const bool mtime_cacheable = is_mtime_safe_to_cache(desktop_ini_attr.ftLastWriteTime);
+            if (mtime_cacheable)
             {
                 std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
                 const auto it = g_custom_folder_icon_cache.find(filepath);
-                if (it != g_custom_folder_icon_cache.end() &&
+                if (it != g_custom_folder_icon_cache.end() && it->second.cacheable &&
                     it->second.desktop_ini_mtime.dwLowDateTime == desktop_ini_attr.ftLastWriteTime.dwLowDateTime &&
                     it->second.desktop_ini_mtime.dwHighDateTime == desktop_ini_attr.ftLastWriteTime.dwHighDateTime)
                 {
@@ -307,7 +309,7 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
             if (!icon_resource.empty())
             {
                 std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
-                g_custom_folder_icon_cache[filepath] = { desktop_ini_attr.ftLastWriteTime, icon_resource };
+                g_custom_folder_icon_cache[filepath] = { desktop_ini_attr.ftLastWriteTime, icon_resource, mtime_cacheable };
             }
 
             return icon_resource;

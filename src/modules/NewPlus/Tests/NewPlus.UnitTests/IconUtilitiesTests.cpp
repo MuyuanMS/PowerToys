@@ -4,6 +4,7 @@
 #include <shobjidl.h>
 #include <shlguid.h>
 #include <CppUnitTest.h>
+#include <chrono>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using namespace newplus::icon_utilities;
@@ -80,6 +81,38 @@ namespace NewPlusUnitTests
             Assert::AreNotEqual(icon_a, icon_b);
             Assert::IsTrue(icon_a.find(L",13") != std::wstring::npos);
             Assert::IsTrue(icon_b.find(L",43") != std::wstring::npos);
+        }
+
+        TEST_METHOD(UnsafeCustomIconIsNotReusedAfterItsTimestampBecomesCacheable)
+        {
+            ScopedComInit com;
+            ScopedTempDir temp(L"newplus_icon_racy");
+            clear_icon_cache();
+            const auto folder = temp.path() / L"CustomFolder";
+            std::filesystem::create_directory(folder);
+            const auto desktop_ini = folder / L"desktop.ini";
+
+            SHFOLDERCUSTOMSETTINGS fcs{};
+            fcs.dwSize = sizeof(fcs);
+            fcs.dwMask = FCSM_ICONFILE;
+            wchar_t icon_file[] = L"C:\\Windows\\System32\\shell32.dll";
+            fcs.pszIconFile = icon_file;
+            fcs.iIconIndex = 13;
+            Assert::IsTrue(SUCCEEDED(SHGetSetFolderCustomSettings(&fcs, folder.c_str(), FCS_FORCEWRITE)));
+            const auto mtime = std::filesystem::file_time_type::clock::now() + std::chrono::seconds(1);
+            std::filesystem::last_write_time(desktop_ini, mtime);
+            const std::wstring first = get_explorer_icon(folder, true);
+            Assert::IsTrue(first.find(L",13") != std::wstring::npos);
+
+            fcs.iIconIndex = 43;
+            Assert::IsTrue(SUCCEEDED(SHGetSetFolderCustomSettings(&fcs, folder.c_str(), FCS_FORCEWRITE)));
+            // Preserve the timestamp to exercise the same-tick cache-eligibility transition.
+            std::filesystem::last_write_time(desktop_ini, mtime);
+            Sleep(1200);
+
+            const std::wstring second = get_explorer_icon(folder, true);
+            Assert::IsTrue(second.find(L",43") != std::wstring::npos);
+            Assert::AreNotEqual(first, second);
         }
 
         TEST_METHOD(StandardFoldersShareCachedIconAndDesktopIniRefreshesOnChange)

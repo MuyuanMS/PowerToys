@@ -3,6 +3,7 @@
 #include "template_item.h"
 #include "TestSupport.h"
 #include <CppUnitTest.h>
+#include <chrono>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using namespace newplus;
@@ -101,6 +102,29 @@ namespace NewPlusUnitTests
             fifth.rescan_template_folder();
             Assert::AreEqual(static_cast<size_t>(1), fifth.list_of_templates.size());
             Assert::AreEqual(std::wstring(L"02. Gamma.txt"), fifth.get_template_item(0)->path.filename().wstring());
+        }
+
+        TEST_METHOD(UnsafeScanIsNotReusedAfterItsTimestampBecomesCacheable)
+        {
+            ScopedTempDir temp(L"newplus_tf_racy");
+            template_folder::clear_cache();
+            WriteTextFile(temp.path() / L"Alpha.txt", "alpha");
+
+            const auto mtime = std::filesystem::file_time_type::clock::now() + std::chrono::seconds(1);
+            std::filesystem::last_write_time(temp.path(), mtime);
+            template_folder first(temp.path());
+            first.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(1), first.list_of_templates.size());
+
+            WriteTextFile(temp.path() / L"Beta.txt", "beta");
+            // Preserve the timestamp to exercise the same-tick cache-eligibility transition.
+            std::filesystem::last_write_time(temp.path(), mtime);
+            Sleep(1200);
+
+            template_folder second(temp.path());
+            second.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(2), second.list_of_templates.size());
+            Assert::AreEqual(std::wstring(L"Beta.txt"), second.get_template_item(1)->path.filename().wstring());
         }
 
         TEST_METHOD(MissingFolderCreationIsConditional)
