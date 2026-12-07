@@ -1,67 +1,51 @@
-# Builds the Dev Docs website from doc/devdocs with docmd and publishes it to GitHub Pages.
-#
-# The generated site is uploaded as a Pages artifact and deployed directly. It is never
-# committed to the repo, so doc/devdocs-website/site stays untracked (see .gitignore).
-#
-# Requires GitHub Pages to be enabled with "Source: GitHub Actions" under the repository
-# Settings -> Pages.
-name: Publish Dev Docs Website
-
+name: PR52586 hosted native tool preflight
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'doc/devdocs/**'
-      - 'doc/devdocs-website/**'
   workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-# Allow only one Pages deployment at a time and let an in-progress deploy finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
+permissions: {}
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  tool-metadata-only:
+    runs-on: windows-2025
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Full history so docmd's git plugin can resolve per-page "last updated" dates.
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: latest
-
-      - name: Build static site with docmd
-        working-directory: doc/devdocs-website
-        # docmd is pinned in package.json; dependencies are installed fresh each run.
+      - name: Read installed tool metadata without compiler execution
+        shell: pwsh
         run: |
-          npm install
-          npm run build
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: doc/devdocs-website/site
-          # v4+ excludes dotfiles by default; keep docmd's generated .nojekyll.
-          include-hidden-files: true
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'An isolated GitHub-hosted runner is required.' }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = (& $vswhere -version '[17.14,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json) | Select-Object -First 1
+          if (!$install -or $install.installationVersion -ne '17.14.37906.3') { throw 'Pinned VS2022 installation is unavailable.' }
+          $vs = $install.installationPath
+          $vcVersion = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+          $files = @(
+            "$vs\MSBuild\Current\Bin\amd64\MSBuild.exe",
+            "$vs\VC\Tools\MSVC\$vcVersion\bin\Hostx64\x64\cl.exe",
+            "$vs\VC\Tools\MSVC\$vcVersion\bin\Hostx64\x64\link.exe",
+            "$vs\VC\vcpkg\vcpkg.exe",
+            "$vs\Common7\IDE\Extensions\TestPlatform\vstest.console.exe",
+            "$vs\VC\Auxiliary\Build\vcvars64.bat",
+            "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0\um\Windows.h",
+            "$vs\VC\Auxiliary\VS\UnitTest\include\CppUnitTest.h",
+            (Get-Command nuget.exe -ErrorAction Stop).Source
+          )
+          foreach ($file in $files) { if (!(Test-Path -LiteralPath $file)) { throw "Missing required tool/header: $file" } }
+          $tools = foreach ($file in $files) {
+            [ordered]@{
+              path = $file
+              sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              file_version = (Get-Item -LiteralPath $file).VersionInfo.FileVersion
+            }
+          }
+          [ordered]@{
+            candidate_sha = 'a9d5a7cfedf1c1c2794d69667dfad39127d9395e'
+            runner_os = $env:RUNNER_OS
+            image_version = $env:ImageVersion
+            image_os = $env:ImageOS
+            vs_version = $install.installationVersion
+            vc_tools_version = $vcVersion
+            sdk = '10.0.26100.0'
+            compiler_executed = $false
+            project_evaluation_executed = $false
+            restore_or_tests_executed = $false
+            tools = @($tools)
+          } | ConvertTo-Json -Depth 7
