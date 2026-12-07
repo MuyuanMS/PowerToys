@@ -1,0 +1,74 @@
+name: Verify original Monaco input for PR52533
+
+on:
+  push:
+    branches: [pulse-original-input-pr52533-0144]
+    paths: [.github/workflows/pulse-original-monaco-input.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download exact original payload
+        shell: bash
+        run: |
+          mkdir payload
+          curl --fail --show-error --location \
+            --output payload/monaco-editor-0.57.0.tgz \
+            --write-out '%{url_effective}' \
+            https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.57.0.tgz \
+            > payload/download-origin.txt
+      - name: Verify original lockfile integrity and package identity
+        shell: python
+        run: |
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import tarfile
+
+          origin = "https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.57.0.tgz"
+          expected = "sha512-5BkI9KGoqrNvBGUe15/QlZq3OooZ8WLg1AxTpaqHRCP3HNpzPPZKE2EDz8M7c+VRmCeUw1Brp4cx/PWm3kI/5A=="
+          payload = pathlib.Path("payload/monaco-editor-0.57.0.tgz")
+          data = payload.read_bytes()
+          actual = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+          if actual != expected:
+              raise RuntimeError("Payload differs from the exact upstream lockfile integrity")
+          if pathlib.Path("payload/download-origin.txt").read_text().strip() != origin:
+              raise RuntimeError("Download did not retain the original registry URL")
+          with tarfile.open(payload, "r:gz") as archive:
+              stream = archive.extractfile("package/package.json")
+              if stream is None:
+                  raise RuntimeError("Package identity is missing")
+              package = json.load(stream)
+          if package["name"] != "monaco-editor" or package["version"] != "0.57.0":
+              raise RuntimeError("Unexpected package identity")
+          receipt = {
+              "schemaVersion": 1,
+              "source_repository": "microsoft/PowerToys",
+              "source_head": "f34eaf3cab622bf62057c52f803ec08ef17b5a01",
+              "source_lockfile": "src/Monaco/package-lock.json",
+              "origin_url": origin,
+              "expected_integrity": expected,
+              "actual_integrity": actual,
+              "package_name": package["name"],
+              "package_version": package["version"],
+              "payload_bytes": len(data),
+              "payload_sha256": hashlib.sha256(data).hexdigest(),
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+          }
+          pathlib.Path("payload/provenance.json").write_text(json.dumps(receipt, indent=2) + "\n")
+      - name: Retain verified original bytes and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: original-monaco-pr52533
+          path: payload/
+          if-no-files-found: error
+          retention-days: 7
