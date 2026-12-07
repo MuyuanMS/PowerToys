@@ -15,6 +15,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'An isolated GitHub-hosted runner is required.' }
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $install = (& $vswhere -version '[17.14,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json) | Select-Object -First 1
           if (!$install -or $install.installationVersion -ne '17.14.37906.3') { throw 'Pinned VS2022 installation is unavailable.' }
@@ -28,7 +29,8 @@ jobs:
             "$vs\Common7\IDE\Extensions\TestPlatform\vstest.console.exe",
             "$vs\VC\Auxiliary\Build\vcvars64.bat",
             "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0\um\Windows.h",
-            "$vs\VC\Auxiliary\VS\UnitTest\include\CppUnitTest.h"
+            "$vs\VC\Auxiliary\VS\UnitTest\include\CppUnitTest.h",
+            (Get-Command nuget.exe -ErrorAction Stop).Source
           )
           foreach ($file in $files) { if (!(Test-Path -LiteralPath $file)) { throw "Missing required tool/header: $file" } }
           $tools = foreach ($file in $files) {
