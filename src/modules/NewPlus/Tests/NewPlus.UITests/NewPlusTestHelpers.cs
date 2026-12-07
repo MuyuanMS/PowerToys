@@ -125,19 +125,20 @@ public sealed partial class NewPlusTests
             root => root?["enabled"]?[ModuleName]?.GetValue<bool>() == enabled,
             $"enabled.NewPlus={enabled}");
 
+        bool expectClassicHandler = enabled && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
         var registration = WaitHelper.WaitForStable(
             observe: () =>
             {
                 using var key = Registry.CurrentUser.OpenSubKey(HandlerKey);
                 return key?.GetValue(null) as string;
             },
-            isMatch: value => enabled ? value == "{FF90D477-E32A-4BE8-8CC5-A502A97F5401}" : value is null,
+            isMatch: value => expectClassicHandler ? value == "{FF90D477-E32A-4BE8-8CC5-A502A97F5401}" : value is null,
             timeoutMS: TimeoutMS,
             requiredConsecutiveMatches: 2,
             pollIntervalMS: 250);
         string registrationMessage =
-            $"Runner did not {(enabled ? "register" : "unregister")} New+'s handler. Last value: {registration.LastObservation}. " +
-            "Classic-handler registration requires a Release (NDEBUG) product runtime or ENABLE_REGISTRATION.";
+            $"Runner did not {(expectClassicHandler ? "register" : "unregister")} New+'s classic handler. Last value: {registration.LastObservation}. " +
+            "Windows 11 must not retain the classic handler; Windows 10 registration requires a Release (NDEBUG) product runtime or ENABLE_REGISTRATION.";
         Assert.IsTrue(registration.Succeeded, registrationMessage);
     }
 
