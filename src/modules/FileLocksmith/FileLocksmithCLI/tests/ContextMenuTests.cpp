@@ -2,6 +2,8 @@
 #include "CppUnitTest.h"
 
 #include <ShObjIdl_core.h>
+#include <roapi.h>
+#include <wil/resource.h>
 #include <wrl/client.h>
 
 #include <atomic>
@@ -9,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -19,6 +22,8 @@
 #include <common/utils/json.h>
 
 #include "FileLocksmithLib/Constants.h"
+
+#pragma comment(lib, "runtimeobject")
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using Microsoft::WRL::ComPtr;
@@ -96,9 +101,24 @@ namespace FileLocksmithCLIUnitTests
                     existed = true;
                     lastWriteTime = attr.ftLastWriteTime;
                     std::ifstream stream(path, std::ios::binary);
-                    if (stream)
+                    if (!stream)
                     {
-                        bytes.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+                        throw std::runtime_error("Cannot read original settings; refusing to overwrite them.");
+                    }
+                    bytes.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+                    const ULONGLONG expectedSize =
+                        (static_cast<ULONGLONG>(attr.nFileSizeHigh) << 32) | attr.nFileSizeLow;
+                    if (stream.bad() || bytes.size() != expectedSize)
+                    {
+                        throw std::runtime_error("Incomplete settings backup; refusing to overwrite the original.");
+                    }
+                }
+                else
+                {
+                    const DWORD error = GetLastError();
+                    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+                    {
+                        throw std::runtime_error("Cannot determine whether original settings exist.");
                     }
                 }
             }
@@ -120,6 +140,55 @@ namespace FileLocksmithCLIUnitTests
                     std::error_code ec;
                     std::filesystem::remove(path, ec);
                 }
+            }
+        };
+
+        class ScopedApartment
+        {
+        public:
+            ScopedApartment()
+            {
+                HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
+                if (result == RPC_E_CHANGED_MODE)
+                {
+                    result = RoInitialize(RO_INIT_SINGLETHREADED);
+                }
+                winrt::check_hresult(result);
+            }
+
+            ~ScopedApartment()
+            {
+                RoUninitialize();
+            }
+
+            ScopedApartment(const ScopedApartment&) = delete;
+            ScopedApartment& operator=(const ScopedApartment&) = delete;
+        };
+
+        struct ScopedBackupTestFile
+        {
+            std::filesystem::path path;
+            wil::unique_hfile handle;
+
+            explicit ScopedBackupTestFile(DWORD shareMode)
+            {
+                static std::atomic<ULONG> sequence{ 0 };
+                path = GetWinUI3AppsDir().parent_path() /
+                       (L"FileLocksmith-backup-" + std::to_wstring(GetCurrentProcessId()) +
+                        L"-" + std::to_wstring(++sequence) + L".json");
+                handle.reset(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode,
+                                         nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+                if (!handle)
+                {
+                    winrt::throw_last_error();
+                }
+            }
+
+            ~ScopedBackupTestFile()
+            {
+                handle.reset();
+                std::error_code error;
+                std::filesystem::remove(path, error);
             }
         };
 
@@ -363,6 +432,61 @@ namespace FileLocksmithCLIUnitTests
     TEST_CLASS(ContextMenuTests)
     {
     public:
+        TEST_METHOD_INITIALIZE(InitializeApartment)
+        {
+            m_apartment.emplace();
+        }
+
+        TEST_METHOD_CLEANUP(CleanupApartment)
+        {
+            m_apartment.reset();
+        }
+
+        TEST_METHOD(SettingsBackup_UnreadableExistingFileIsNotOverwritten)
+        {
+            ScopedBackupTestFile file(FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+            const std::string original = "{\"enabled\":{\"File Locksmith\":true}}";
+            DWORD written = 0;
+            Assert::IsTrue(WriteFile(file.handle.get(), original.data(),
+                                     static_cast<DWORD>(original.size()), &written, nullptr) == TRUE);
+            Assert::AreEqual(static_cast<DWORD>(original.size()), written);
+            WIN32_FILE_ATTRIBUTE_DATA attributes{};
+            Assert::IsTrue(GetFileAttributesExW(file.path.c_str(), GetFileExInfoStandard, &attributes) == TRUE);
+            Assert::ExpectException<std::runtime_error>([&]() {
+                FileBackup backup(file.path.wstring());
+                backup.Restore();
+            });
+
+            Assert::AreEqual(static_cast<DWORD>(0), SetFilePointer(file.handle.get(), 0, nullptr, FILE_BEGIN));
+            std::string actual(original.size(), '\0');
+            DWORD read = 0;
+            Assert::IsTrue(ReadFile(file.handle.get(), actual.data(),
+                                    static_cast<DWORD>(actual.size()), &read, nullptr) == TRUE);
+            Assert::AreEqual(static_cast<DWORD>(original.size()), read);
+            Assert::AreEqual(original, actual);
+        }
+
+        TEST_METHOD(SettingsBackup_ValidEmptyAndNonemptyFilesAreRestored)
+        {
+            for (const std::string original : { std::string{}, std::string{ "{\"enabled\":{}}" } })
+            {
+                ScopedBackupTestFile file(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+                DWORD written = 0;
+                Assert::IsTrue(WriteFile(file.handle.get(), original.data(),
+                                         static_cast<DWORD>(original.size()), &written, nullptr) == TRUE);
+                FileBackup backup(file.path.wstring());
+                {
+                    std::ofstream stream(file.path, std::ios::binary | std::ios::trunc);
+                    stream << "{\"replacement\":true}";
+                    Assert::IsTrue(stream.good());
+                }
+                backup.Restore();
+                std::ifstream stream(file.path, std::ios::binary);
+                const std::string actual{ std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+                Assert::AreEqual(original, actual);
+            }
+        }
+
         TEST_METHOD(ContextMenuDll_GetState_ReflectsEnabledAndExtendedSettings)
         {
             const auto gpo = powertoys_gpo::getConfiguredFileLocksmithEnabledValue();
@@ -728,10 +852,9 @@ namespace FileLocksmithCLIUnitTests
             std::atomic<bool> finished{ false };
             std::exception_ptr error;
             std::thread worker([&]() {
-                const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                 try
                 {
-                    Assert::IsTrue(SUCCEEDED(apartment));
+                    ScopedApartment apartment;
                     for (int cycle = 0; cycle < 200; ++cycle)
                     {
                         ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
@@ -759,10 +882,7 @@ namespace FileLocksmithCLIUnitTests
                 {
                     error = std::current_exception();
                 }
-                if (SUCCEEDED(apartment))
-                {
-                    CoUninitialize();
-                }
+
                 finished.store(true);
             });
 
@@ -782,5 +902,8 @@ namespace FileLocksmithCLIUnitTests
             Assert::AreEqual(S_OK, dll.CanUnloadNow());
             dll.Unload();
         }
+
+    private:
+        std::optional<ScopedApartment> m_apartment;
     };
 }
