@@ -22,11 +22,6 @@
 std::atomic<DWORD> g_dwModuleRefCount = 0;
 HINSTANCE g_hInst = 0;
 
-namespace
-{
-    SRWLOCK g_moduleRefLock = SRWLOCK_INIT;
-}
-
 class CPowerRenameClassFactory : public IClassFactory
 {
 public:
@@ -128,10 +123,7 @@ BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, void*)
 //
 STDAPI DllCanUnloadNow(void)
 {
-    AcquireSRWLockShared(&g_moduleRefLock);
-    const HRESULT result = (g_dwModuleRefCount == 0) ? S_OK : S_FALSE;
-    ReleaseSRWLockShared(&g_moduleRefLock);
-    return result;
+    return (g_dwModuleRefCount == 0) ? S_OK : S_FALSE;
 }
 
 //
@@ -159,20 +151,12 @@ STDAPI DllUnregisterServer()
 
 void ModuleAddRef()
 {
-    AcquireSRWLockExclusive(&g_moduleRefLock);
     g_dwModuleRefCount++;
-    ReleaseSRWLockExclusive(&g_moduleRefLock);
 }
 
 void ModuleRelease()
 {
-    // Keep new module references out until the last reference's bitmap cleanup finishes.
-    AcquireSRWLockExclusive(&g_moduleRefLock);
-    if (--g_dwModuleRefCount == 0)
-    {
-        CPowerRenameMenu::ClearCachedMenuIcon();
-    }
-    ReleaseSRWLockExclusive(&g_moduleRefLock);
+    g_dwModuleRefCount--;
 }
 
 class PowerRenameModule : public PowertoyModuleIface
