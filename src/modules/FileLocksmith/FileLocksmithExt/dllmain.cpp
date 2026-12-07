@@ -15,9 +15,14 @@ namespace globals
     std::atomic<ULONG> ref_count;
 }
 
+namespace
+{
+    SRWLOCK unloadLock = SRWLOCK_INIT;
+}
+
 BOOL APIENTRY DllMain( HMODULE hModule,
                        DWORD  ul_reason_for_call,
-                       LPVOID lpReserved
+                       LPVOID
                      )
 {
     switch (ul_reason_for_call)
@@ -27,10 +32,6 @@ BOOL APIENTRY DllMain( HMODULE hModule,
         Trace::RegisterProvider();
         break;
     case DLL_PROCESS_DETACH:
-        if (lpReserved == nullptr)
-        {
-            ExplorerCommand::ReleaseCachedIconBitmap();
-        }
         Trace::UnregisterProvider();
         break;
     }
@@ -49,6 +50,8 @@ STDAPI DllUnregisterServer()
 
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv)
 {
+    // Root factory creation must not race zero-reference cache cleanup.
+    AcquireSRWLockShared(&unloadLock);
     HRESULT result = E_FAIL;
     *ppv = NULL;
     ClassFactory* class_factory = new (std::nothrow) ClassFactory(clsid);
@@ -58,10 +61,18 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv)
         class_factory->Release();
     }
 
+    ReleaseSRWLockShared(&unloadLock);
     return result;
 }
 
 STDAPI DllCanUnloadNow(void)
 {
-    return globals::ref_count == 0 ? S_OK : S_FALSE;
+    AcquireSRWLockExclusive(&unloadLock);
+    const HRESULT result = globals::ref_count == 0 ? S_OK : S_FALSE;
+    if (result == S_OK)
+    {
+        ExplorerCommand::ReleaseCachedIconBitmap();
+    }
+    ReleaseSRWLockExclusive(&unloadLock);
+    return result;
 }

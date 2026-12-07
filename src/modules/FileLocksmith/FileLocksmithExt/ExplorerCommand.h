@@ -37,7 +37,7 @@ public:
     // Static member to create an instance
     static HRESULT s_CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppvObject);
 
-    // Release process-cached GDI resources on dynamic DLL unload
+    // Release process-cached GDI resources before COM unload, outside DllMain.
     static void ReleaseCachedIconBitmap();
 
     // Constructor

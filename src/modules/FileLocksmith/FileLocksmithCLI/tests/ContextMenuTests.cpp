@@ -5,10 +5,12 @@
 #include <wrl/client.h>
 
 #include <atomic>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -645,6 +647,138 @@ namespace FileLocksmithCLIUnitTests
                 Assert::IsTrue(EndsWithInsensitive(icon1.value, L"\\PowerToys.FileLocksmithExt.dll,-1001"));
             }
 
+            Assert::AreEqual(S_OK, dll.CanUnloadNow());
+            dll.Unload();
+        }
+
+        TEST_METHOD(ExtDll_CanUnloadNow_ReleasesBitmapBeforeFreeLibrary)
+        {
+            if (powertoys_gpo::getConfiguredFileLocksmithEnabledValue() == powertoys_gpo::gpo_rule_configured_disabled)
+            {
+                Logger::WriteMessage(L"Skipping bitmap lifetime check because File Locksmith is force-disabled by GPO.");
+                return;
+            }
+
+            ScopedFileLocksmithSettings settingsGuard;
+            settingsGuard.Write(/*enabled*/ true, /*showInExtendedContextMenu*/ false);
+
+            // The first session settles one-time GDI/USER initialization.
+            for (int session = 0; session < 2; ++session)
+            {
+                const DWORD beforeLoad = GetCurrentGdiObjectCount();
+                ScopedComDll dll(GetWinUI3AppsDir() / L"PowerToys.FileLocksmithExt.dll");
+                HBITMAP bitmap = nullptr;
+                {
+                    ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
+                    Assert::AreEqual(S_OK, factory->LockServer(TRUE));
+                    {
+                        ComPtr<IDataObject> data;
+                        data.Attach(new MockDataObject());
+                        ComPtr<IShellExtInit> init;
+                        Assert::AreEqual(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(&init)));
+                        Assert::AreEqual(S_OK, init->Initialize(nullptr, data.Get(), nullptr));
+                        ComPtr<IContextMenu> command;
+                        Assert::AreEqual(S_OK, init.As(&command));
+                        ScopedMenu menu;
+                        Assert::AreEqual(MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1),
+                                         command->QueryContextMenu(menu.handle, 0, 1, 100, CMF_NORMAL));
+                        MENUITEMINFOW item{};
+                        item.cbSize = sizeof(item);
+                        item.fMask = MIIM_BITMAP;
+                        Assert::IsTrue(GetMenuItemInfoW(menu.handle, 0, TRUE, &item) == TRUE);
+                        bitmap = item.hbmpItem;
+                        Assert::IsNotNull(bitmap);
+                        Assert::AreEqual(S_FALSE, dll.CanUnloadNow());
+                        Assert::AreEqual(static_cast<DWORD>(OBJ_BITMAP), GetObjectType(bitmap));
+                    }
+                    Assert::AreEqual(S_FALSE, dll.CanUnloadNow());
+                }
+
+                Assert::AreEqual(S_FALSE, dll.CanUnloadNow());
+                Assert::AreEqual(static_cast<DWORD>(OBJ_BITMAP), GetObjectType(bitmap));
+                {
+                    ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
+                    Assert::AreEqual(S_OK, factory->LockServer(FALSE));
+                }
+                Assert::AreEqual(S_OK, dll.CanUnloadNow());
+                Assert::AreEqual(static_cast<DWORD>(0), GetObjectType(bitmap));
+                const DWORD afterCleanup = GetCurrentGdiObjectCount();
+                Assert::AreEqual(S_OK, dll.CanUnloadNow());
+                Assert::AreEqual(afterCleanup, GetCurrentGdiObjectCount());
+                dll.Unload();
+                Assert::AreEqual(afterCleanup, GetCurrentGdiObjectCount());
+                if (session == 1)
+                {
+                    Assert::AreEqual(beforeLoad, afterCleanup);
+                }
+            }
+        }
+
+        TEST_METHOD(ExtDll_CanUnloadNow_DoesNotRaceFactoryAndBitmapCreation)
+        {
+            if (powertoys_gpo::getConfiguredFileLocksmithEnabledValue() == powertoys_gpo::gpo_rule_configured_disabled)
+            {
+                Logger::WriteMessage(L"Skipping bitmap concurrency check because File Locksmith is force-disabled by GPO.");
+                return;
+            }
+
+            ScopedFileLocksmithSettings settingsGuard;
+            settingsGuard.Write(/*enabled*/ true, /*showInExtendedContextMenu*/ false);
+            ScopedComDll dll(GetWinUI3AppsDir() / L"PowerToys.FileLocksmithExt.dll");
+            std::atomic<bool> finished{ false };
+            std::exception_ptr error;
+            std::thread worker([&]() {
+                const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                try
+                {
+                    Assert::IsTrue(SUCCEEDED(apartment));
+                    for (int cycle = 0; cycle < 200; ++cycle)
+                    {
+                        ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
+                        ComPtr<IDataObject> data;
+                        data.Attach(new MockDataObject());
+                        ComPtr<IShellExtInit> init;
+                        Assert::AreEqual(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(&init)));
+                        Assert::AreEqual(S_OK, init->Initialize(nullptr, data.Get(), nullptr));
+                        ComPtr<IContextMenu> command;
+                        Assert::AreEqual(S_OK, init.As(&command));
+                        ScopedMenu menu;
+                        Assert::AreEqual(MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1),
+                                         command->QueryContextMenu(menu.handle, 0, 1, 100, CMF_NORMAL));
+                        MENUITEMINFOW item{};
+                        item.cbSize = sizeof(item);
+                        item.fMask = MIIM_BITMAP;
+                        Assert::IsTrue(GetMenuItemInfoW(menu.handle, 0, TRUE, &item) == TRUE);
+                        Assert::IsNotNull(item.hbmpItem);
+                        std::this_thread::yield();
+                        Assert::AreEqual(static_cast<DWORD>(OBJ_BITMAP), GetObjectType(item.hbmpItem));
+                        Assert::AreEqual(S_FALSE, dll.CanUnloadNow());
+                    }
+                }
+                catch (...)
+                {
+                    error = std::current_exception();
+                }
+                if (SUCCEEDED(apartment))
+                {
+                    CoUninitialize();
+                }
+                finished.store(true);
+            });
+
+            bool validResult = true;
+            while (!finished.load())
+            {
+                const HRESULT result = dll.CanUnloadNow();
+                validResult = validResult && (result == S_OK || result == S_FALSE);
+                std::this_thread::yield();
+            }
+            worker.join();
+            if (error)
+            {
+                std::rethrow_exception(error);
+            }
+            Assert::IsTrue(validResult);
             Assert::AreEqual(S_OK, dll.CanUnloadNow());
             dll.Unload();
         }
