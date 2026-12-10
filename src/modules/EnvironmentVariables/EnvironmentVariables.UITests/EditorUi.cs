@@ -4,7 +4,7 @@
 
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.EnvironmentVariables.UITests;
@@ -230,12 +230,6 @@ internal sealed class EditorUi(Session session, TestContext context)
         FillProfile(name, enabled, variables);
     }
 
-    internal void EditProfileAndVerify(string name, params (string Name, string Value)[] variables)
-    {
-        ProfileMenu(name, "Edit");
-        FillProfile(name, false, variables);
-    }
-
     internal void ProfileMenu(string name, string action)
     {
         Step($"{action} profile {name}");
@@ -264,13 +258,6 @@ internal sealed class EditorUi(Session session, TestContext context)
         SetToggle(toggle, enabled);
         SaveDialog();
         AssertProfile(name, enabled, variables);
-    }
-
-    internal void SetProfileEnabledAndVerify(string name, bool enabled)
-    {
-        Step($"Setting profile {name} enabled={enabled}");
-        SetToggle(Child<ToggleSwitch>(Expander(name), "ToggleSwitch"), enabled);
-        AssertProfile(name, enabled);
     }
 
     internal static void SetToggle(ToggleSwitch toggle, bool enabled)
