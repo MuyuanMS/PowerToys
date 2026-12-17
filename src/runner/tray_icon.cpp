@@ -471,11 +471,14 @@ static HICON get_icon(Theme theme)
 
 static void handle_theme_change()
 {
-    if (theme_adaptive_enabled)
-    {
-        tray_icon_data.hIcon = get_icon(ThemeHelpers::GetSystemTheme());
-        Shell_NotifyIcon(NIM_MODIFY, &tray_icon_data);
-    }
+    dispatch_run_on_main_ui_thread([](PVOID) {
+        if (theme_adaptive_enabled)
+        {
+            tray_icon_data.hIcon = get_icon(ThemeHelpers::GetSystemTheme());
+            Shell_NotifyIcon(NIM_MODIFY, &tray_icon_data);
+        }
+    },
+                                   nullptr);
 }
 
 void update_bug_report_menu_status(bool isRunning)
@@ -604,9 +607,13 @@ void set_tray_icon_update_badge_enabled(bool enabled)
         return;
     }
 
+    const bool previous_show_update_badge = show_update_badge();
     update_badge_enabled = enabled;
     Logger::info(L"set_tray_icon_update_badge_enabled: update_badge_enabled={}", update_badge_enabled);
-    refresh_tray_icon_badge();
+    if (tray_icon_created && show_update_badge() != previous_show_update_badge)
+    {
+        refresh_tray_icon_badge();
+    }
 }
 
 void set_tray_icon_theme_adaptive(bool theme_adaptive)

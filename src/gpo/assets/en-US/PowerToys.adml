@@ -101,11 +101,11 @@ Note: The notification about new major versions is always displayed.
 
 This policy has no effect if the update notification is disabled by the policy "Disable Action Center notification for new updates" or the user setting.
 </string>
-      <string id="DisableNewUpdateToastDescription">This policy configures whether or not the action center notification for new updates is shown.
+      <string id="DisableNewUpdateToastDescription">This policy configures whether or not the action center notification and system tray icon badge for new updates are shown.
 
-If enabled, the notification is disabled.
+If enabled, the notification and badge are disabled.
 
-If disabled or not configured, the user can control if the notification is shown or not.
+If disabled or not configured, the user can control if the notification and badge are shown or not.
 </string>
       <string id="DoNotShowWhatsNewAfterUpdatesDescription">This policy allows you to configure if the window with the release notes is shown after updates.
 

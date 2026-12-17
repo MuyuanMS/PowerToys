@@ -200,6 +200,8 @@ json::JsonObject load_general_settings()
 
     ensure_ignored_conflict_properties_shape(ignored_conflict_properties);
 
+    set_tray_icon_update_badge_enabled(are_update_notifications_enabled());
+
     return loaded;
 }
 
@@ -504,12 +506,8 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
         update_quick_access_hotkey(enable_quick_access, quick_access_shortcut);
     }
 
-    const bool previous_show_new_updates_toast_notification = show_new_updates_toast_notification;
     show_new_updates_toast_notification = general_configs.GetNamedBoolean(L"show_new_updates_toast_notification", true);
-    if (show_new_updates_toast_notification != previous_show_new_updates_toast_notification)
-    {
-        set_tray_icon_update_badge_enabled(are_update_notifications_enabled());
-    }
+    set_tray_icon_update_badge_enabled(are_update_notifications_enabled());
 
     download_updates_automatically = general_configs.GetNamedBoolean(L"download_updates_automatically", true);
     include_prerelease_updates = general_configs.GetNamedBoolean(L"include_prerelease_updates", false);
