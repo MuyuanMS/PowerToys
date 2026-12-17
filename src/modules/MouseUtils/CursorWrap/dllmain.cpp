@@ -153,34 +153,26 @@ public:
         return powertoys_gpo::getConfiguredCursorWrapEnabledValue();
     }
 
-    // Return JSON with the configuration options.
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        PowerToysSettings::Settings settings(hinstance, get_name());
-
-        settings.set_description(IDS_CURSORWRAP_NAME);
-        settings.set_icon_key(L"pt-cursor-wrap");
-        
-        // Create HotkeyObject from the Hotkey struct for the settings
-        auto hotkey_object = PowerToysSettings::HotkeyObject::from_settings(
-            m_activationHotkey.win,
-            m_activationHotkey.ctrl,
-            m_activationHotkey.alt,
-            m_activationHotkey.shift,
-            m_activationHotkey.key);
-
-        settings.add_hotkey(JSON_KEY_ACTIVATION_SHORTCUT, IDS_CURSORWRAP_NAME, hotkey_object);
-        settings.add_bool_toggle(JSON_KEY_AUTO_ACTIVATE, IDS_CURSORWRAP_NAME, m_autoActivate);
-        settings.add_bool_toggle(JSON_KEY_DISABLE_WRAP_DURING_DRAG, IDS_CURSORWRAP_NAME, m_disableWrapDuringDrag);
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     // Signal from the Settings editor to call a custom action.
     // This can be used to spawn more complex editors.
-    virtual void call_custom_action(const wchar_t* /*action*/) {}
+    virtual void call_custom_action(const wchar_t* /*action*/) override {}
+
+    // Called by the runner to pass the updated settings values as a serialized JSON.
+    virtual void set_config(const wchar_t* config) override
+    {
+        try
+        {
+            // Parse the input JSON string.
+            PowerToysSettings::PowerToyValues values =
+                PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
+
+            parse_settings(values);
+        }
+        catch (std::exception&)
+        {
+            Logger::error("Invalid json when trying to parse CursorWrap settings json.");
+        }
+    }
 
     // Enable the powertoy
     virtual void enable()
