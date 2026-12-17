@@ -39,21 +39,22 @@ public class Utilities
             FOLDERID_LocalAppData,
             KNOWN_FOLDER_FLAG.KF_FLAG_FORCE_APP_DATA_REDIRECTION,
             null,
-            out var localAppDataFolder);
+            out CoTaskMemFreePWSTRSafeHandle localAppDataFolder);
 
-        if (hr.Succeeded)
+        using (localAppDataFolder)
         {
-            var basePath = new string(localAppDataFolder.ToString());
+            if (!hr.Succeeded)
+            {
+                throw Marshal.GetExceptionForHR(hr.Value)!;
+            }
+
+            var basePath = localAppDataFolder.DangerousValue.ToString();
             if (!IsPackaged())
             {
                 basePath = Path.Combine(basePath, settingsFolderName);
             }
 
             return basePath;
-        }
-        else
-        {
-            throw Marshal.GetExceptionForHR(hr.Value)!;
         }
     }
 
@@ -75,7 +76,7 @@ public class Utilities
                 // We don't actually need the package ID. We just need to know
                 // if we have a package or not, and APPMODEL_ERROR_NO_PACKAGE
                 // is a quick way to find out.
-                var win32Error = PInvoke.GetCurrentPackageId(ref bufferSize, bytes);
+                var win32Error = PInvoke.GetCurrentPackageId(ref bufferSize, p);
                 return win32Error != APPMODEL_ERROR_NO_PACKAGE;
             }
         }
