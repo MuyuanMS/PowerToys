@@ -14,7 +14,7 @@ using Awake.Core.Native.User32;
 
 namespace Awake.Core.Native
 {
-    internal sealed class Bridge
+    internal static unsafe partial class Bridge
     {
         [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
         internal delegate int WndProcDelegate(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
@@ -48,9 +48,18 @@ namespace Awake.Core.Native
         [MarshalAs(UnmanagedType.U4)] FileAttributes flagsAndAttributes,
         IntPtr templateFile);
 
-        // kernel32: execution state
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        internal static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
+        [LibraryImport("kernel32.dll")]
+        internal static partial int CloseHandle(nint hObject);
+
+        // kernel32: power requests
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint PowerCreateRequest(ReasonContext* context);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int PowerSetRequest(nint powerRequest, int requestType);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int PowerClearRequest(nint powerRequest, int requestType);
 
         // user32: window and message loop
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
