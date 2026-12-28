@@ -16,11 +16,11 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using Awake.Core;
-using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
+using Awake.Core.Settings;
 using Awake.Properties;
 using Awake.Telemetry;
 using ManagedCommon;
@@ -32,10 +32,6 @@ namespace Awake
 {
     internal static unsafe class Program
     {
-        // A program that writes the settings file causes several notifications. The file is read
-        // when it has been left alone for this long.
-        private const uint SettingsChangeDelayMilliseconds = 25;
-
         // How long the handler of a console event gives Awake to exit before it lets Windows
         // deal with the event.
         private const uint ConsoleExitTimeoutMilliseconds = 10_000;
@@ -46,9 +42,6 @@ namespace Awake
         private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
-        private static FileSystemWatcher? _watcher;
-        private static SettingsUtils? _settingsUtils;
-
         private static nint _instanceMutex;
         private static bool _instanceMutexOwned;
         private static nint _exitEvent;
@@ -58,9 +51,13 @@ namespace Awake
         private static uint _boundProcessId;
         private static string? _boundBy;
 
-        private static bool _startedFromPowerToys;
-
         private static SystemPowerCapabilities _powerCapabilities;
+
+        /// <summary>
+        /// Gets a value indicating whether Awake is bound to another process, as it is when
+        /// PowerToys starts it. The tray menu then has no entry to exit Awake.
+        /// </summary>
+        internal static bool StartedFromPowerToys { get; private set; }
 
         private static int Main(string[] args)
         {
@@ -98,8 +95,6 @@ namespace Awake
                 // starting a process allows.
                 ListenForExitRequest();
             }
-
-            _settingsUtils = SettingsUtils.Default;
 
             try
             {
@@ -303,7 +298,6 @@ namespace Awake
         internal static void Exit(string message, int exitCode)
         {
             _etwTrace?.Dispose();
-            DisposeFileSystemWatcher();
             Logger.LogInfo(message);
             Manager.CompleteExit(exitCode);
         }
@@ -344,33 +338,13 @@ namespace Awake
                     break;
 
                 case TrayHelper.SettingsChangedMessage:
-                    // Setting the timer again starts it anew.
-                    TrayHelper.SetTimer(TimerId.SettingsChange, SettingsChangeDelayMilliseconds, Core.Native.Constants.TIMERV_DEFAULT_COALESCING);
+                    SettingsController.OnDirectoryChanged();
                     break;
 
                 case TrayHelper.ConsoleControlMessage:
                     Logger.LogInfo($"Exited through handler with control type: {(ControlType)(int)wParam}");
                     Exit(Resources.AWAKE_EXIT_MESSAGE, Environment.ExitCode);
                     break;
-            }
-        }
-
-        /// <summary>
-        /// Reads the settings file after it has changed.
-        /// </summary>
-        internal static void OnSettingsChangeTimer()
-        {
-            TrayHelper.KillTimer(TimerId.SettingsChange);
-            HandleAwakeConfigChange();
-        }
-
-        private static void DisposeFileSystemWatcher()
-        {
-            if (_watcher != null)
-            {
-                _watcher.EnableRaisingEvents = false;
-                _watcher.Dispose();
-                _watcher = null;
             }
         }
 
@@ -510,7 +484,7 @@ namespace Awake
             else
             {
                 Logger.LogInfo("Starting with PID binding.");
-                _startedFromPowerToys = true;
+                StartedFromPowerToys = true;
             }
 
             Logger.LogInfo($"The value for --use-pt-config is: {usePtConfig}");
@@ -527,37 +501,20 @@ namespace Awake
                 // so if --use-pt-config is applied the rest of the arguments are irrelevant.
                 Manager.IsUsingPowerToysConfig = true;
 
-                try
+                SettingsController.Initialize();
+                SettingsController.ApplyInitialSettings();
+                SettingsController.StartWatching();
+
+                if (pid != 0)
                 {
-                    string? settingsPath = _settingsUtils!.GetSettingsFilePath(Core.Constants.AppName);
-
-                    Logger.LogInfo($"Reading configuration file: {settingsPath}");
-
-                    if (!File.Exists(settingsPath))
+                    if (!TryOpenProcess(pid))
                     {
-                        Logger.LogError("The settings file does not exist. Scaffolding default configuration...");
-
-                        AwakeSettings scaffoldSettings = new();
-                        _settingsUtils.SaveSettings(JsonSerializer.Serialize(scaffoldSettings), Core.Constants.AppName);
+                        Logger.LogError($"PID {pid} does not exist or is not accessible. Exiting.");
+                        Exit(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE, 1);
                     }
 
-                    ScaffoldConfiguration(settingsPath);
-
-                    if (pid != 0)
-                    {
-                        if (!TryOpenProcess(pid))
-                        {
-                            Logger.LogError($"PID {pid} does not exist or is not accessible. Exiting.");
-                            Exit(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE, 1);
-                        }
-
-                        Logger.LogInfo($"Bound to target process while also using PowerToys settings: {pid}");
-                        WaitForBoundProcess();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"There was a problem with the configuration file. Make sure it exists. {ex.Message}");
+                    Logger.LogInfo($"Bound to target process while also using PowerToys settings: {pid}");
+                    WaitForBoundProcess();
                 }
             }
             else if (pid != 0 || useParentPid)
@@ -665,113 +622,6 @@ namespace Awake
             }
 
             return 0;
-        }
-
-        private static void ScaffoldConfiguration(string settingsPath)
-        {
-            try
-            {
-                SetupFileSystemWatcher(settingsPath);
-                InitializeSettings();
-                ProcessSettings();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"An error occurred scaffolding the configuration. Error details: {ex.Message}");
-            }
-        }
-
-        private static void SetupFileSystemWatcher(string settingsPath)
-        {
-            string directory = Path.GetDirectoryName(settingsPath)!;
-            string fileName = Path.GetFileName(settingsPath);
-
-            _watcher = new FileSystemWatcher
-            {
-                Path = directory,
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime,
-                Filter = fileName,
-            };
-
-            // These run on a thread of the thread pool, which only passes the news on.
-            _watcher.Changed += (_, _) => TrayHelper.PostToSelf(TrayHelper.SettingsChangedMessage);
-            _watcher.Created += (_, _) => TrayHelper.PostToSelf(TrayHelper.SettingsChangedMessage);
-            _watcher.EnableRaisingEvents = true;
-        }
-
-        private static void InitializeSettings()
-        {
-            AwakeSettings settings = Manager.ModuleSettings?.GetSettings<AwakeSettings>(Core.Constants.AppName) ?? new AwakeSettings();
-            TrayHelper.SetTray(settings, _startedFromPowerToys);
-        }
-
-        private static void HandleAwakeConfigChange()
-        {
-            try
-            {
-                Logger.LogInfo("Detected a settings file change. Updating configuration...");
-                ProcessSettings();
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"Could not handle Awake configuration change. Error: {e.Message}");
-            }
-        }
-
-        private static void ProcessSettings()
-        {
-            try
-            {
-                AwakeSettings settings = _settingsUtils!.GetSettings<AwakeSettings>(Core.Constants.AppName)
-                    ?? throw new InvalidOperationException("Settings are null.");
-
-                Logger.LogInfo($"Identified custom time shortcuts for the tray: {settings.Properties.CustomTrayTimes.Count}");
-
-                Manager.SetAllowDisplayOffWhileLocked(settings.Properties.AllowDisplayOffWhileLocked);
-
-                switch (settings.Properties.Mode)
-                {
-                    case AwakeMode.PASSIVE:
-                        Manager.SetPassiveKeepAwake();
-                        break;
-
-                    case AwakeMode.INDEFINITE:
-                        Manager.SetIndefiniteKeepAwake(settings.Properties.KeepDisplayOn);
-                        break;
-
-                    case AwakeMode.TIMED:
-                        uint computedTime = (settings.Properties.IntervalHours * 3600) + (settings.Properties.IntervalMinutes * 60);
-                        Manager.SetTimedKeepAwake(computedTime, settings.Properties.KeepDisplayOn);
-                        break;
-
-                    case AwakeMode.EXPIRABLE:
-                        // When we are loading from the settings file, let's make sure that we never
-                        // get users in a state where the expirable keep-awake is in the past.
-                        if (settings.Properties.ExpirationDateTime <= DateTimeOffset.Now)
-                        {
-                            settings.Properties.ExpirationDateTime = DateTimeOffset.Now.AddMinutes(5);
-                            _settingsUtils.SaveSettings(JsonSerializer.Serialize(settings), Core.Constants.AppName);
-
-                            // Return here - the FileSystemWatcher will re-trigger ProcessSettings
-                            // with the corrected expiration time, which will then call SetExpirableKeepAwake.
-                            // This matches the pattern used by mode setters (e.g., SetExpirableKeepAwake line 292).
-                            return;
-                        }
-
-                        Manager.SetExpirableKeepAwake(settings.Properties.ExpirationDateTime, settings.Properties.KeepDisplayOn);
-                        break;
-
-                    default:
-                        Logger.LogError("Unknown mode of operation. Check config file.");
-                        break;
-                }
-
-                TrayHelper.SetTray(settings, _startedFromPowerToys);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"There was a problem reading the configuration file. Error: {ex.GetType()} {ex.Message}");
-            }
         }
     }
 }

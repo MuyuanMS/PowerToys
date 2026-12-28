@@ -82,15 +82,19 @@ PowerToys.Awake.exe --pid 1234
 
 1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses direct `Shell_NotifyIcon` API for tray icon management.
 
-2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner and the process Awake is bound to are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The watcher of the settings file posts a message as well, and the file is read when it has been left alone for 25 ms. The messages Awake posts to itself carry a key only this process knows, so a message from another program is not taken for one of them.
+2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, so a message from another program is not taken for one of them.
 
-3. **Dual-Mode Operation**
+3. **Nothing Waits That Does Not Have To**
+   - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
+   - The settings file is read when its folder reports a change, not each time the settings are needed. When another program holds the file so that a change cannot be read, Awake tries again for about a third of a second, and after that whenever the settings are next needed.
+
+4. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+5. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-5. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
+6. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
 
 ## Key Files
 
@@ -100,6 +104,8 @@ PowerToys.Awake.exe --pid 1234
 | `Core/Manager.cs` | Keep-awake modes, timers & state |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/TrayHelper.cs` | Message window, tray icon & menu |
+| `Core/Settings/SettingsController.cs` | Reads, watches & writes the settings file |
+| `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
 | `Core/Models/` | Awake's own types: tray commands, timers |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |

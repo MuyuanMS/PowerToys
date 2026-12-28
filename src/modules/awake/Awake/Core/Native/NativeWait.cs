@@ -11,11 +11,12 @@ namespace Awake.Core.Native
     /// Turns "this handle got signaled" into a message for the main window.
     /// </summary>
     /// <remarks>
-    /// Awake waits on two kernel objects: the event the PowerToys runner uses to ask it to exit,
-    /// and the process it is bound to. A thread pool wait leaves the waiting to the kernel, so no
-    /// thread of Awake's own sits blocked on either. When a handle is signaled, a pool thread
-    /// runs the callback below, which does nothing but post a message; everything that follows
-    /// happens on the main thread, in the same message loop as every other event Awake reacts to.
+    /// Awake waits on a few kernel objects: the event the PowerToys runner uses to ask it to
+    /// exit, the process it is bound to, and the change notification of the settings folder. A
+    /// thread pool wait leaves the waiting to the kernel, so no thread of Awake's own sits blocked
+    /// on any of them. When a handle is signaled, a pool thread runs the callback below, which
+    /// does nothing but post a message; everything that follows happens on the main thread, in
+    /// the same message loop as every other event Awake reacts to.
     /// </remarks>
     internal static unsafe class NativeWait
     {
