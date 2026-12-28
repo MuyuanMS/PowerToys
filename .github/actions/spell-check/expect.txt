@@ -934,6 +934,7 @@ KEYIMAGE
 keynum
 keyremaps
 keyring
+KEYSELECT
 keyvault
 kfull
 KILLFOCUS
@@ -1227,6 +1228,7 @@ newrow
 nicksnettravels
 NIF
 nightlight
+NIN
 NLSTEXT
 NMAKE
 NNN
@@ -1412,6 +1414,7 @@ pgp
 pguid
 phbm
 phbmp
+phico
 phicon
 Photoshop
 photoshop
@@ -1445,6 +1448,8 @@ POINTERID
 POINTERUPDATE
 Pokedex
 Pomodoro
+POPUPCLOSE
+POPUPOPEN
 popups
 POPUPWINDOW
 portfile

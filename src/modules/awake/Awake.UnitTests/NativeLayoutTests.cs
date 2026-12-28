@@ -4,6 +4,7 @@
 
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
+using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -26,9 +27,36 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(48, sizeof(Msg), "MSG");
         Assert.AreEqual(80, sizeof(WndClassEx), "WNDCLASSEXW");
 
+        // windef.h
+        Assert.AreEqual(8, sizeof(Point), "POINT");
+
+        // shellapi.h
+        Assert.AreEqual(976, sizeof(NotifyIconData), "NOTIFYICONDATAW");
+
         // minwinbase.h, winternl.h
         Assert.AreEqual(32, sizeof(ReasonContext), "REASON_CONTEXT");
         Assert.AreEqual(48, sizeof(ProcessBasicInformation), "PROCESS_BASIC_INFORMATION");
+    }
+
+    [TestMethod]
+    public void NotifyIconData_PlacesItsMembersWhereTheShellLooksForThem()
+    {
+        NotifyIconData data = default;
+
+        Assert.AreEqual(8, Offset(&data, &data.HWnd));
+        Assert.AreEqual(16, Offset(&data, &data.UId));
+        Assert.AreEqual(20, Offset(&data, &data.UFlags));
+        Assert.AreEqual(24, Offset(&data, &data.UCallbackMessage));
+        Assert.AreEqual(32, Offset(&data, &data.HIcon));
+        Assert.AreEqual(40, Offset(&data, data.SzTip));
+        Assert.AreEqual(296, Offset(&data, &data.DwState));
+        Assert.AreEqual(300, Offset(&data, &data.DwStateMask));
+        Assert.AreEqual(304, Offset(&data, data.SzInfo));
+        Assert.AreEqual(816, Offset(&data, &data.UVersion));
+        Assert.AreEqual(820, Offset(&data, data.SzInfoTitle));
+        Assert.AreEqual(948, Offset(&data, &data.DwInfoFlags));
+        Assert.AreEqual(952, Offset(&data, &data.GuidItem));
+        Assert.AreEqual(968, Offset(&data, &data.HBalloonIcon));
     }
 
     [TestMethod]
