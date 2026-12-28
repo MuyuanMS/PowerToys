@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Awake.Core.Native.Gdi32;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Shell32;
@@ -11,7 +12,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Awake.UnitTests;
 
 /// <summary>
-/// Awake hands these structures to Windows as they are, without marshalling. The tests hold
+/// Awake hands its structures to Windows as they are, without marshalling. These tests hold
 /// their sizes, and the places of the members Windows reads and writes, against the Windows
 /// headers on the 64-bit processors PowerToys is built for.
 /// </summary>
@@ -26,12 +27,21 @@ public unsafe class NativeLayoutTests
         // WinUser.h
         Assert.AreEqual(48, sizeof(Msg), "MSG");
         Assert.AreEqual(80, sizeof(WndClassEx), "WNDCLASSEXW");
+        Assert.AreEqual(80, sizeof(MenuItemInfo), "MENUITEMINFOW");
+        Assert.AreEqual(40, sizeof(MenuInfo), "MENUINFO");
+        Assert.AreEqual(20, sizeof(TrackPopupMenuParameters), "TPMPARAMS");
+        Assert.AreEqual(504, sizeof(NonClientMetrics), "NONCLIENTMETRICSW");
+
+        // wingdi.h
+        Assert.AreEqual(92, sizeof(LogFont), "LOGFONTW");
 
         // windef.h
+        Assert.AreEqual(16, sizeof(Rect), "RECT");
         Assert.AreEqual(8, sizeof(Point), "POINT");
 
         // shellapi.h
         Assert.AreEqual(976, sizeof(NotifyIconData), "NOTIFYICONDATAW");
+        Assert.AreEqual(40, sizeof(NotifyIconIdentifier), "NOTIFYICONIDENTIFIER");
 
         // minwinbase.h, winternl.h
         Assert.AreEqual(32, sizeof(ReasonContext), "REASON_CONTEXT");
@@ -60,6 +70,16 @@ public unsafe class NativeLayoutTests
     }
 
     [TestMethod]
+    public void NotifyIconIdentifier_PlacesItsMembersWhereTheShellLooksForThem()
+    {
+        NotifyIconIdentifier identifier = default;
+
+        Assert.AreEqual(8, Offset(&identifier, &identifier.HWnd));
+        Assert.AreEqual(16, Offset(&identifier, &identifier.UId));
+        Assert.AreEqual(20, Offset(&identifier, &identifier.GuidItem));
+    }
+
+    [TestMethod]
     public void ReasonContext_PlacesTheReasonTextAtTheStartOfTheUnion()
     {
         ReasonContext context = default;
@@ -67,6 +87,35 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(0, Offset(&context, &context.Version));
         Assert.AreEqual(4, Offset(&context, &context.Flags));
         Assert.AreEqual(8, Offset(&context, &context.SimpleReasonString));
+    }
+
+    [TestMethod]
+    public void NonClientMetrics_PlacesTheFontOfTheMenusWhereWindowsWritesIt()
+    {
+        NonClientMetrics metrics = default;
+
+        Assert.AreEqual(24, Offset(&metrics, &metrics.LfCaptionFont));
+        Assert.AreEqual(124, Offset(&metrics, &metrics.LfSmCaptionFont));
+        Assert.AreEqual(216, Offset(&metrics, &metrics.IMenuWidth));
+        Assert.AreEqual(224, Offset(&metrics, &metrics.LfMenuFont));
+        Assert.AreEqual(500, Offset(&metrics, &metrics.IPaddedBorderWidth));
+
+        Assert.AreEqual(28, Offset(&metrics.LfMenuFont, metrics.LfMenuFont.LfFaceName));
+    }
+
+    [TestMethod]
+    public void MenuItemInfo_PlacesItsMembersWhereTheMenuLooksForThem()
+    {
+        MenuItemInfo item = default;
+
+        Assert.AreEqual(4, Offset(&item, &item.FMask));
+        Assert.AreEqual(8, Offset(&item, &item.FType));
+        Assert.AreEqual(12, Offset(&item, &item.FState));
+        Assert.AreEqual(16, Offset(&item, &item.WID));
+        Assert.AreEqual(24, Offset(&item, &item.HSubMenu));
+        Assert.AreEqual(56, Offset(&item, &item.DwTypeData));
+        Assert.AreEqual(64, Offset(&item, &item.Cch));
+        Assert.AreEqual(72, Offset(&item, &item.HbmpItem));
     }
 
     [TestMethod]

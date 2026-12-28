@@ -5,6 +5,7 @@
 using System;
 using System.Runtime.InteropServices;
 
+using Awake.Core.Native.Gdi32;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
@@ -105,6 +106,12 @@ namespace Awake.Core.Native
         [LibraryImport("kernel32.dll")]
         internal static partial nint GetModuleHandleW(char* lpModuleName);
 
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint LoadLibraryExW(char* lpLibFileName, nint hFile, uint dwFlags);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial void* GetProcAddress(nint hModule, byte* lpProcName);
+
         // kernel32: thread pool. For a wait the kernel queues the callback when the handle is
         // signaled, so no thread of ours has to sit blocked on it.
         [LibraryImport("kernel32.dll")]
@@ -148,28 +155,38 @@ namespace Awake.Core.Native
         internal static partial int KillTimer(nint hWnd, nuint uIDEvent);
 
         // user32: tray menu and icons
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern IntPtr CreatePopupMenu();
+        [LibraryImport("user32.dll")]
+        internal static partial nint CreatePopupMenu();
 
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        internal static extern bool InsertMenu(IntPtr hMenu, uint uPosition, uint uFlags, uint uIDNewItem, string lpNewItem);
+        [LibraryImport("user32.dll")]
+        internal static partial int InsertMenuItemW(nint hmenu, uint item, int fByPosition, MenuItemInfo* lpmi);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool DestroyMenu(IntPtr hMenu);
+        [LibraryImport("user32.dll")]
+        internal static partial int DestroyMenu(nint hMenu);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool SetMenuInfo(IntPtr hMenu, ref MenuInfo lpcmi);
+        [LibraryImport("user32.dll")]
+        internal static partial int SetMenuInfo(nint hMenu, MenuInfo* lpcmi);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern bool TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hWnd, IntPtr lptpm);
+        [LibraryImport("user32.dll")]
+        internal static partial int GetMenuItemCount(nint hMenu);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool SetForegroundWindow(IntPtr hWnd);
+        [LibraryImport("user32.dll")]
+        internal static partial int GetMenuStringW(nint hMenu, uint uIDItem, char* lpString, int cchMax, uint flags);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hWnd, TrackPopupMenuParameters* lptpm);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int SetForegroundWindow(nint hWnd);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetForegroundWindow();
 
         [LibraryImport("user32.dll")]
         internal static partial nint FindWindowW(char* lpClassName, char* lpWindowName);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetWindowRect(nint hWnd, Rect* lpRect);
 
         [LibraryImport("user32.dll")]
         internal static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
@@ -178,13 +195,50 @@ namespace Awake.Core.Native
         internal static partial int GetSystemMetricsForDpi(int nIndex, uint dpi);
 
         [LibraryImport("user32.dll")]
+        internal static partial int GetKeyboardState(byte* lpKeyState);
+
+        [LibraryImport("user32.dll")]
         internal static partial int GetCursorPos(Point* lpPoint);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetSystemMetrics(int nIndex);
 
         [LibraryImport("user32.dll")]
         internal static partial nint LoadImageW(nint hInst, char* name, uint type, int cx, int cy, uint fuLoad);
 
         [LibraryImport("user32.dll")]
         internal static partial int DestroyIcon(nint hIcon);
+
+        // user32 and gdi32: text, drawn where nobody sees it
+        [LibraryImport("user32.dll")]
+        internal static partial int SystemParametersInfoForDpi(uint uiAction, uint uiParam, void* pvParam, uint fWinIni, uint dpi);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetDC(nint hWnd);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int ReleaseDC(nint hWnd, nint hDC);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int DrawTextW(nint hdc, char* lpchText, int cchText, Rect* lprc, uint format);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreateCompatibleDC(nint hdc);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreateCompatibleBitmap(nint hdc, int cx, int cy);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint CreateFontIndirectW(LogFont* lplf);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial nint SelectObject(nint hdc, nint h);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial int DeleteObject(nint ho);
+
+        [LibraryImport("gdi32.dll")]
+        internal static partial int DeleteDC(nint hdc);
 
         // shcore
         [LibraryImport("shcore.dll")]
@@ -197,6 +251,9 @@ namespace Awake.Core.Native
         // shell32
         [LibraryImport("shell32.dll")]
         internal static partial int Shell_NotifyIconW(uint dwMessage, NotifyIconData* lpData);
+
+        [LibraryImport("shell32.dll")]
+        internal static partial int Shell_NotifyIconGetRect(NotifyIconIdentifier* identifier, Rect* iconLocation);
 
         // wtsapi32
         [LibraryImport("wtsapi32.dll")]

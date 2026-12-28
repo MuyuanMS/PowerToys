@@ -80,13 +80,15 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu.
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu. The menu follows the light or dark mode that Windows is set to for apps, opens beside the icon without covering the taskbar, and hands the keyboard focus back to the icon when it was closed with a key.
 
 2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, and a tray notification has to name Awake's icon, so a message from another program is not taken for either.
 
 3. **Nothing Waits That Does Not Have To**
    - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
    - The settings file is read when its folder reports a change, not each time the settings are needed. When another program holds the file so that a change cannot be read, Awake tries again for about a third of a second, and after that whenever the settings are next needed.
+   - The tray menu is put together when the pointer reaches the icon, along with what only the first menu of a process waits for (the font of the menus). The menu is kept until the settings it shows change. A click acts on what the menu showed, also when the settings file changed while the menu was open.
+   - Where the icon sits among the hidden icons is something only Explorer knows; Awake remembers the answer once Explorer has given the same one twice.
 
 4. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
@@ -109,6 +111,7 @@ PowerToys.Awake.exe --pid 1234
 | `Core/Models/` | Awake's own types: tray commands, timers |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
+| `Core/Native/MenuTheme.cs` | Dark menus |
 | `Core/Native/NativeWait.cs` | Thread pool waits that post to the message loop |
 
 ## Building
