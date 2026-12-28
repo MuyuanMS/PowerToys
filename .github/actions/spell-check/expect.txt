@@ -1006,6 +1006,7 @@ lowlevel
 LOWORD
 lparam
 LPBITMAPINFOHEADER
+lpcb
 lpch
 LPCITEMIDLIST
 LPCLSID
@@ -1417,6 +1418,7 @@ phbm
 phbmp
 phico
 phicon
+phk
 Photoshop
 photoshop
 phwnd

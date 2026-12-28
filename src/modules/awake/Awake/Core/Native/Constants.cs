@@ -116,6 +116,12 @@ namespace Awake.Core.Native
         internal const uint WAIT_ABANDONED = 0x00000080;
         internal const uint WAIT_TIMEOUT = 0x00000102;
 
+        // Registry
+        internal const nint HKEY_CURRENT_USER = unchecked((int)0x80000001);
+        internal const nint HKEY_LOCAL_MACHINE = unchecked((int)0x80000002);
+        internal const uint KEY_READ = 0x00020019;
+        internal const uint RRF_RT_REG_SZ = 0x00000002;
+
         // Notification Icons
         internal const uint NIF_MESSAGE = 0x00000001;
         internal const uint NIF_ICON = 0x00000002;
