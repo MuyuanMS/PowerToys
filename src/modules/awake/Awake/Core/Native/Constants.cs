@@ -80,6 +80,7 @@ namespace Awake.Core.Native
         // Generic Access Rights
         internal const uint GENERIC_WRITE = 0x40000000;
         internal const uint GENERIC_READ = 0x80000000;
+        internal const uint FILE_APPEND_DATA = 0x00000004;
         internal const uint SYNCHRONIZE = 0x00100000;
 
         // File sharing, creation and attributes
@@ -161,6 +162,6 @@ namespace Awake.Core.Native
         internal const uint TIMERV_DEFAULT_COALESCING = 0;
 
         // Attach Console
-        internal const int ATTACH_PARENT_PROCESS = -1;
+        internal const uint ATTACH_PARENT_PROCESS = unchecked((uint)-1);
     }
 }

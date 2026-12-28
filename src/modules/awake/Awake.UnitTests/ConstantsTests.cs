@@ -27,6 +27,12 @@ namespace Awake.UnitTests;
 public class ConstantsTests
 {
     [TestMethod]
+    public void ExitEventName_IsTheEventTheRunnerSignals()
+    {
+        Assert.AreEqual(AwakeConstants.ExitEventName, SharedConstants.AwakeExitEvent());
+    }
+
+    [TestMethod]
     public void AppDataDirectory_IsThePowerToysDataFolder()
     {
         Assert.AreEqual(SharedConstants.AppDataPath(), AwakeConstants.GetAppDataDirectory());

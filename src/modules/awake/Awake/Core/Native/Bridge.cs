@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
 using System.Runtime.InteropServices;
 
 using Awake.Core.Native.Gdi32;
@@ -20,22 +19,23 @@ namespace Awake.Core.Native
     internal static unsafe partial class Bridge
     {
         // kernel32: console
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AttachConsole(int dwProcessId);
+        [LibraryImport("kernel32.dll")]
+        internal static partial int AttachConsole(uint dwProcessId);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AllocConsole();
+        [LibraryImport("kernel32.dll")]
+        internal static partial int AllocConsole();
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern void FreeConsole();
+        [LibraryImport("kernel32.dll")]
+        internal static partial int FreeConsole();
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
+        [LibraryImport("kernel32.dll")]
+        internal static partial int SetStdHandle(int nStdHandle, nint hHandle);
 
         [LibraryImport("kernel32.dll")]
         internal static partial int SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, int add);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int WriteConsoleW(nint hConsoleOutput, char* lpBuffer, uint nNumberOfCharsToWrite, uint* lpNumberOfCharsWritten, void* lpReserved);
 
         // kernel32: files
         [LibraryImport("kernel32.dll")]
@@ -64,6 +64,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         internal static partial int FindCloseChangeNotification(nint hChangeHandle);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int FileTimeToLocalFileTime(long* lpFileTime, long* lpLocalFileTime);
 
         // kernel32: power requests
         [LibraryImport("kernel32.dll")]
@@ -114,6 +117,9 @@ namespace Awake.Core.Native
 
         // kernel32: thread pool. For a wait the kernel queues the callback when the handle is
         // signaled, so no thread of ours has to sit blocked on it.
+        [LibraryImport("kernel32.dll")]
+        internal static partial int TrySubmitThreadpoolCallback(delegate* unmanaged<nint, nint, void> pfns, void* pv, void* pcbe);
+
         [LibraryImport("kernel32.dll")]
         internal static partial nint CreateThreadpoolWait(delegate* unmanaged<nint, nint, nint, uint, void> pfnwa, void* pv, void* pcbe);
 

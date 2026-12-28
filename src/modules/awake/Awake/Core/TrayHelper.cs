@@ -12,7 +12,6 @@ using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 using Awake.Core.Settings;
 using Awake.Properties;
-using ManagedCommon;
 
 namespace Awake.Core
 {
@@ -297,6 +296,10 @@ namespace Awake.Core
                 result = 0;
             }
 
+            // Once Awake is up, what a message caused to be logged is written when the message
+            // has been dealt with.
+            Logger.FlushUnlessHeld();
+
             return result;
         }
 
@@ -463,6 +466,10 @@ namespace Awake.Core
                         UpdateShellIcon();
                     }
 
+                    break;
+
+                case TimerId.LogCleanup:
+                    Program.OnLogCleanupTimer();
                     break;
 
                 default:
@@ -664,6 +671,9 @@ namespace Awake.Core
 
             // A menu only goes away at a click elsewhere when its window is the foreground window.
             _ = Bridge.SetForegroundWindow(hWnd);
+
+            // The menu is open for as long as its user likes.
+            Logger.FlushUnlessHeld();
 
             // Display the context menu. This returns when the menu has closed, with the command
             // that was chosen or zero.
@@ -1062,6 +1072,9 @@ namespace Awake.Core
 
             string text = _text ?? Constants.FullAppName;
             SetTip(&data, text);
+
+            // The shell is another program, and it can keep Awake waiting.
+            Logger.FlushUnlessHeld();
 
             if (_iconAdded && Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, &data) != 0)
             {

@@ -22,6 +22,12 @@ namespace Awake.Core
         // the pull request is issued.
         internal const string BuildId = "LIBRARIAN_12262026";
 
+        // The event the PowerToys runner signals to ask Awake to exit. This is the value of
+        // CommonSharedConstants::AWAKE_EXIT_EVENT (src/common/interop/shared_constants.h), kept
+        // here so that Awake does not have to load the interop library to learn a constant. A unit
+        // test verifies that the two stay identical.
+        internal const string ExitEventName = @"Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe";
+
         // The folder PowerToys keeps its data in, below the user's local application data folder.
         // This is the value of CommonSharedConstants::APPDATA_PATH.
         internal const string AppDataFolder = @"Microsoft\PowerToys";

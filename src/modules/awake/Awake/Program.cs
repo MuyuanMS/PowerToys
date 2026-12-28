@@ -24,7 +24,6 @@ using Awake.Core.Native.Powrprof;
 using Awake.Core.Settings;
 using Awake.Properties;
 using Awake.Telemetry;
-using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
 
@@ -35,6 +34,11 @@ namespace Awake
         // How long the handler of a console event gives Awake to exit before it lets Windows
         // deal with the event.
         private const uint ConsoleExitTimeoutMilliseconds = 10_000;
+
+        // As the shared PowerToys logger does it: the folders of at most this many old versions
+        // are removed each time Awake starts, with a pause after each.
+        private const int MaximumOldLogDirectories = 3;
+        private const uint LogCleanupPauseMilliseconds = 500;
 
         // How long an Awake that starts waits for one that is there already to leave.
         private const uint InstanceHandoverMilliseconds = 250;
@@ -50,6 +54,9 @@ namespace Awake
         private static uint _boundProcessId;
         private static string? _boundBy;
 
+        private static string[]? _oldLogDirectories;
+        private static int _oldLogDirectoryIndex;
+
         /// <summary>
         /// Gets a value indicating whether Awake is bound to another process, as it is when
         /// PowerToys starts it. The tray menu then has no entry to exit Awake.
@@ -58,30 +65,28 @@ namespace Awake
 
         private static int Main(string[] args)
         {
-            Logger.InitializeLogger(Path.Combine("\\", Core.Constants.AppName, "Logs"));
-
             var rootCommand = BuildRootCommand();
 
-            Bridge.AttachConsole(Core.Native.Constants.ATTACH_PARENT_PROCESS);
+            _ = Bridge.AttachConsole(Core.Native.Constants.ATTACH_PARENT_PROCESS);
 
             var parseResult = rootCommand.Parse(args);
 
             if (parseResult.Tokens.Any(t => t.Value.ToLowerInvariant() is "--help" or "-h" or "-?"))
             {
                 // Print help and exit.
-                return parseResult.Invoke();
+                return Invoke(parseResult);
             }
 
             if (parseResult.Errors.Count > 0)
             {
                 // Shows errors and returns non-zero.
                 LogCLITelemetry(successful: false);
-                return parseResult.Invoke();
+                return Invoke(parseResult);
             }
 
             if (parseResult.Action != rootCommand.Action)
             {
-                return parseResult.Invoke();
+                return Invoke(parseResult);
             }
 
             bool instantiated = AcquireInstanceMutex();
@@ -135,6 +140,11 @@ namespace Awake
 
                     var result = parseResult.Invoke();
                     LogCLITelemetry(successful: result == 0);
+
+                    // What Awake noted while it started is written now. From here on the log file
+                    // keeps up with what Awake does.
+                    Logger.Release();
+                    StartLogCleanup();
 
                     // From here on Awake is a single thread in a message loop. It runs when
                     // something happens and not otherwise.
@@ -251,6 +261,14 @@ namespace Awake
             return rootCommand;
         }
 
+        // Shows the help or the errors, after which Awake ends.
+        private static int Invoke(ParseResult parseResult)
+        {
+            int exitCode = parseResult.Invoke();
+            Logger.Flush();
+            return exitCode;
+        }
+
         private static void LogCLITelemetry(bool successful)
         {
             try
@@ -361,6 +379,15 @@ namespace Awake
             }
         }
 
+        /// <summary>
+        /// Removes the next log folder of an old version.
+        /// </summary>
+        internal static void OnLogCleanupTimer()
+        {
+            TrayHelper.KillTimer(TimerId.LogCleanup);
+            DeleteNextOldLogDirectory();
+        }
+
         // Opens the process Awake is to exit with. A process that cannot be opened, or that has
         // ended already, cannot be bound to.
         private static bool TryOpenProcess(long processId)
@@ -463,7 +490,7 @@ namespace Awake
             nint wait = NativeWait.Create(TrayHelper.ExitSignalMessage);
 
             int error = 0;
-            fixed (char* name = PowerToys.Interop.Constants.AwakeExitEvent())
+            fixed (char* name = Core.Constants.ExitEventName)
             {
                 _exitEvent = Bridge.CreateEventW(null, 1, 0, name);
                 if (_exitEvent == 0)
@@ -491,7 +518,7 @@ namespace Awake
             if (pid == 0 && !useParentPid)
             {
                 Logger.LogInfo("No PID specified. Allocating console...");
-                Bridge.FreeConsole();
+                Logger.BeginConsoleOutput();
                 AllocateLocalConsole();
             }
             else
@@ -685,13 +712,32 @@ namespace Awake
             return json.Append("{\"Granularity\":").Append(scale.Granularity).Append(",\"Capacity\":").Append(scale.Capacity).Append('}');
         }
 
+        // Opens the console window that Awake shows the log in when it is started on its own.
         private static void AllocateLocalConsole()
         {
-            Manager.AllocateConsole();
+            _ = Bridge.FreeConsole();
+            _ = Bridge.AllocConsole();
+
+            nint output;
+            fixed (char* name = "CONOUT$")
+            {
+                output = Bridge.CreateFileW(
+                    name,
+                    Core.Native.Constants.GENERIC_READ | Core.Native.Constants.GENERIC_WRITE,
+                    Core.Native.Constants.FILE_SHARE_WRITE,
+                    null,
+                    Core.Native.Constants.OPEN_ALWAYS,
+                    0,
+                    0);
+            }
 
             _ = Bridge.SetConsoleCtrlHandler(&OnConsoleControl, 1);
 
-            Trace.Listeners.Add(new ConsoleTraceListener());
+            if (output != Core.Native.Constants.INVALID_HANDLE_VALUE)
+            {
+                _ = Bridge.SetStdHandle(Core.Native.Constants.STD_OUTPUT_HANDLE, output);
+                Logger.AttachConsole(output);
+            }
         }
 
         // Runs on a thread of the console when its window is closed, Ctrl+C is pressed in it or
@@ -709,6 +755,93 @@ namespace Awake
             }
 
             return 0;
+        }
+
+        // Finds the log folders of older versions, oldest first.
+        private static void StartLogCleanup()
+        {
+            try
+            {
+                string root = Logger.GetLogRootDirectory();
+                if (!Directory.Exists(root))
+                {
+                    return;
+                }
+
+                string current = Logger.GetLogDirectory();
+                string[] directories = Directory.GetDirectories(root);
+
+                int count = 0;
+                long[] created = new long[directories.Length];
+
+                for (int i = 0; i < directories.Length; i++)
+                {
+                    string directory = directories[i];
+                    if (string.Equals(directory, current, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    // Insert in order of creation.
+                    long ticks = Directory.GetCreationTimeUtc(directory).Ticks;
+                    int position = count++;
+                    while (position > 0 && created[position - 1] > ticks)
+                    {
+                        created[position] = created[position - 1];
+                        directories[position] = directories[position - 1];
+                        position--;
+                    }
+
+                    created[position] = ticks;
+                    directories[position] = directory;
+                }
+
+                if (count == 0)
+                {
+                    return;
+                }
+
+                Array.Resize(ref directories, Math.Min(count, MaximumOldLogDirectories));
+                _oldLogDirectories = directories;
+                _oldLogDirectoryIndex = 0;
+
+                DeleteNextOldLogDirectory();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Error cleaning up old log folders" + Environment.NewLine + ex);
+            }
+        }
+
+        private static void DeleteNextOldLogDirectory()
+        {
+            string[]? directories = _oldLogDirectories;
+            if (directories == null || _oldLogDirectoryIndex >= directories.Length)
+            {
+                _oldLogDirectories = null;
+                return;
+            }
+
+            string directory = directories[_oldLogDirectoryIndex++];
+
+            try
+            {
+                Directory.Delete(directory, true);
+                Logger.LogInfo("Deleted old log directory: " + directory);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to delete old log directory: " + directory + Environment.NewLine + ex);
+            }
+
+            if (_oldLogDirectoryIndex < directories.Length)
+            {
+                TrayHelper.SetTimer(TimerId.LogCleanup, LogCleanupPauseMilliseconds, LogCleanupPauseMilliseconds);
+            }
+            else
+            {
+                _oldLogDirectories = null;
+            }
         }
     }
 }
