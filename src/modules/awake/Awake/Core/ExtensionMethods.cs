@@ -19,16 +19,5 @@ namespace Awake.Core
                 target.Add(element);
             }
         }
-
-        public static string ToHumanReadableString(this TimeSpan timeSpan)
-        {
-            // Format as H:MM:SS or M:SS depending on total hours
-            if (timeSpan.TotalHours >= 1)
-            {
-                return $"{(int)timeSpan.TotalHours}:{timeSpan.Minutes:D2}:{timeSpan.Seconds:D2}";
-            }
-
-            return $"{timeSpan.Minutes}:{timeSpan.Seconds:D2}";
-        }
     }
 }

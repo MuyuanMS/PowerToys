@@ -6,45 +6,59 @@ using System;
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reactive.Concurrency;
-using System.Reactive.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
 using Awake.Core;
+using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Kernel32;
+using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Properties;
 using Awake.Telemetry;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.PowerToys.Telemetry.Events;
 
 namespace Awake
 {
-    internal sealed class Program
+    internal static unsafe class Program
     {
+        // A program that writes the settings file causes several notifications. The file is read
+        // when it has been left alone for this long.
+        private const uint SettingsChangeDelayMilliseconds = 25;
+
+        // How long the handler of a console event gives Awake to exit before it lets Windows
+        // deal with the event.
+        private const uint ConsoleExitTimeoutMilliseconds = 10_000;
+
         private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
         private static FileSystemWatcher? _watcher;
         private static SettingsUtils? _settingsUtils;
         private static EventWaitHandle? _exitEventHandle;
-        private static RegisteredWaitHandle? _registeredWaitHandle;
+
+        // The process Awake exits with, when it is bound to one.
+        private static nint _boundProcess;
+        private static uint _boundProcessId;
+        private static string? _boundBy;
 
         private static bool _startedFromPowerToys;
 
         public static Mutex? LockMutex { get; set; }
 
-        private static ConsoleEventHandler? _handler;
         private static SystemPowerCapabilities _powerCapabilities;
 
-        private static async Task<int> Main(string[] args)
+        private static int Main(string[] args)
         {
             Logger.InitializeLogger(Path.Combine("\\", Core.Constants.AppName, "Logs"));
 
@@ -89,9 +103,15 @@ namespace Awake
                 Logger.LogError("CultureNotFoundException: " + ex.Message);
             }
 
-            await TrayHelper.InitializeTray(TrayHelper.DefaultAwakeIcon, Core.Constants.FullAppName);
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => TrayHelper.RunOnMainThread(() => LockMutex?.ReleaseMutex());
             AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
+
+            if (!TrayHelper.CreateWindow())
+            {
+                Exit(Resources.AWAKE_EXIT_MESSAGE, 1);
+                return 1;
+            }
+
+            TrayHelper.SetShellIcon(Core.Constants.FullAppName, TrayHelper.DefaultAwakeIcon);
 
             if (!instantiated)
             {
@@ -117,20 +137,21 @@ namespace Awake
                     Logger.LogInfo($"OS: {Environment.OSVersion}");
                     Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
 
-                    TaskScheduler.UnobservedTaskException += (sender, args) =>
-                    {
-                        Trace.WriteLine($"Task scheduler error: {args.Exception.Message}"); // somebody forgot to check!
-                        args.SetObserved();
-                    };
-
                     // To make it easier to diagnose future issues, let's get the
                     // system power capabilities and aggregate them in the log.
                     Bridge.GetPwrCapabilities(out _powerCapabilities);
                     Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
 
-                    var result = await parseResult.InvokeAsync();
+                    var result = parseResult.Invoke();
                     LogCLITelemetry(successful: result == 0);
-                    return result;
+
+                    // From here on Awake is a single thread in a message loop. It runs when
+                    // something happens and not otherwise.
+                    TrayHelper.RunMessageLoop();
+
+                    // The window is gone, and not because Awake closed it.
+                    Exit(Resources.AWAKE_EXIT_MESSAGE, Environment.ExitCode);
+                    return Environment.ExitCode;
                 }
             }
         }
@@ -264,21 +285,59 @@ namespace Awake
             }
         }
 
-        private static bool ExitHandler(ControlType ctrlType)
-        {
-            Logger.LogInfo($"Exited through handler with control type: {ctrlType}");
-            Exit(Resources.AWAKE_EXIT_MESSAGE, Environment.ExitCode);
-            return false;
-        }
-
-        private static void Exit(string message, int exitCode)
+        /// <summary>
+        /// Logs why Awake exits and exits.
+        /// </summary>
+        [DoesNotReturn]
+        internal static void Exit(string message, int exitCode)
         {
             _etwTrace?.Dispose();
             DisposeFileSystemWatcher();
-            _registeredWaitHandle?.Unregister(null);
-            _exitEventHandle?.Dispose();
             Logger.LogInfo(message);
             Manager.CompleteExit(exitCode);
+        }
+
+        /// <summary>
+        /// Handles the messages Awake posts to its own window.
+        /// </summary>
+        internal static void OnApplicationMessage(uint message, nuint wParam)
+        {
+            switch (message)
+            {
+                case TrayHelper.ExitSignalMessage:
+                    Exit(Resources.AWAKE_EXIT_SIGNAL_MESSAGE, 0);
+                    break;
+
+                case TrayHelper.BoundProcessExitedMessage:
+                    if (_boundProcess != 0 && Bridge.WaitForSingleObject(_boundProcess, 0) == Core.Native.Constants.WAIT_OBJECT_0)
+                    {
+                        LogProcessBindingTelemetry("Event Notified");
+
+                        Logger.LogInfo($"Triggered PID-based exit handler for PID {_boundProcessId}.");
+                        Exit(Resources.AWAKE_EXIT_BINDING_HOOK_MESSAGE, 0);
+                    }
+
+                    break;
+
+                case TrayHelper.SettingsChangedMessage:
+                    // Setting the timer again starts it anew.
+                    TrayHelper.SetTimer(TimerId.SettingsChange, SettingsChangeDelayMilliseconds, Core.Native.Constants.TIMERV_DEFAULT_COALESCING);
+                    break;
+
+                case TrayHelper.ConsoleControlMessage:
+                    Logger.LogInfo($"Exited through handler with control type: {(ControlType)(int)wParam}");
+                    Exit(Resources.AWAKE_EXIT_MESSAGE, Environment.ExitCode);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Reads the settings file after it has changed.
+        /// </summary>
+        internal static void OnSettingsChangeTimer()
+        {
+            TrayHelper.KillTimer(TimerId.SettingsChange);
+            HandleAwakeConfigChange();
         }
 
         private static void DisposeFileSystemWatcher()
@@ -291,30 +350,61 @@ namespace Awake
             }
         }
 
-        private static bool ProcessExists(int processId)
+        // Opens the process Awake is to exit with. A process that cannot be opened, or that has
+        // ended already, cannot be bound to.
+        private static bool TryOpenProcess(long processId)
         {
-            if (processId <= 0)
+            if (processId <= 0 || processId > uint.MaxValue)
             {
                 return false;
             }
 
-            try
+            nint handle = Bridge.OpenProcess(Core.Native.Constants.SYNCHRONIZE, 0, (uint)processId);
+            if (handle == 0)
             {
-                // Throws if the Process ID is not found.
-                using var p = Process.GetProcessById(processId);
-                return !p.HasExited;
-            }
-            catch (ArgumentException)
-            {
-                // Process with the specified ID is not running
                 return false;
             }
-            catch (InvalidOperationException ex)
+
+            if (Bridge.WaitForSingleObject(handle, 0) == Core.Native.Constants.WAIT_OBJECT_0)
             {
-                // Process has exited or cannot be accessed
-                Logger.LogInfo($"Process {processId} cannot be accessed: {ex.Message}");
+                _ = Bridge.CloseHandle(handle);
                 return false;
             }
+
+            _boundProcess = handle;
+            _boundProcessId = (uint)processId;
+            return true;
+        }
+
+        private static long GetParentProcessId()
+        {
+            ProcessBasicInformation information = default;
+            uint returnLength;
+
+            int status = Bridge.NtQueryInformationProcess(Bridge.GetCurrentProcess(), 0, &information, (uint)sizeof(ProcessBasicInformation), &returnLength);
+
+            return status != 0 ? 0 : information.InheritedFromUniqueProcessId;
+        }
+
+        // From here on Awake hears from the process it is bound to, and exits when it does.
+        private static void WaitForBoundProcess([CallerMemberName] string memberName = "")
+        {
+            _boundBy = memberName;
+            LogProcessBindingTelemetry("waiting for Event");
+
+            if (NativeWait.Register(_boundProcess, TrayHelper.BoundProcessExitedMessage) == 0)
+            {
+                Logger.LogError($"Could not open process {_boundProcessId} for an exit notification.");
+            }
+        }
+
+        // The events that the shared RunnerHelper.WaitForPowerToysRunner writes for other modules.
+        private static void LogProcessBindingTelemetry(string what)
+        {
+            PowerToysTelemetry.Log.WriteEvent(new DebugEvent
+            {
+                Message = $"[{typeof(Program).Assembly.GetName()}][{_boundBy}]WaitForPowerToysRunner {what} powerToysPID={_boundProcessId}",
+            });
         }
 
         private static void HandleCommandLineArguments(bool usePtConfig, bool displayOn, uint timeLimit, int pid, string expireAt, bool useParentPid)
@@ -339,12 +429,10 @@ namespace Awake
             Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
 
             _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, PowerToys.Interop.Constants.AwakeExitEvent());
-            _registeredWaitHandle = ThreadPool.RegisterWaitForSingleObject(
-                _exitEventHandle,
-                (state, timedOut) => Exit(Resources.AWAKE_EXIT_SIGNAL_MESSAGE, 0),
-                null,
-                Timeout.Infinite,
-                executeOnlyOnce: true);
+            if (NativeWait.Register(_exitEventHandle.SafeWaitHandle.DangerousGetHandle(), TrayHelper.ExitSignalMessage) == 0)
+            {
+                Logger.LogError("Could not wait for the exit event.");
+            }
 
             if (usePtConfig)
             {
@@ -371,19 +459,14 @@ namespace Awake
 
                     if (pid != 0)
                     {
-                        if (!ProcessExists(pid))
+                        if (!TryOpenProcess(pid))
                         {
                             Logger.LogError($"PID {pid} does not exist or is not accessible. Exiting.");
                             Exit(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE, 1);
                         }
 
                         Logger.LogInfo($"Bound to target process while also using PowerToys settings: {pid}");
-
-                        RunnerHelper.WaitForPowerToysRunner(pid, () =>
-                        {
-                            Logger.LogInfo($"Triggered PID-based exit handler for PID {pid}.");
-                            Exit(Resources.AWAKE_EXIT_BINDING_HOOK_MESSAGE, 0);
-                        });
+                        WaitForBoundProcess();
                     }
                 }
                 catch (Exception ex)
@@ -439,8 +522,6 @@ namespace Awake
         /// <param name="displayOn">Whether to keep the display on during the session.</param>
         private static void HandleProcessScopedKeepAwake(int pid, bool useParentPid, bool displayOn)
         {
-            int targetPid = 0;
-
             // We prioritize a user-provided PID over the parent PID. If both are given on the
             // command line, the --pid value will be used.
             if (pid != 0)
@@ -451,48 +532,53 @@ namespace Awake
                     Exit(Resources.AWAKE_EXIT_BIND_TO_SELF_FAILURE_MESSAGE, 1);
                 }
 
-                if (!ProcessExists(pid))
+                if (!TryOpenProcess(pid))
                 {
                     Logger.LogError($"PID {pid} does not exist or is not accessible. Exiting.");
                     Exit(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE, 1);
                 }
-
-                targetPid = pid;
             }
-            else if (useParentPid)
+            else if (useParentPid && !TryOpenProcess(GetParentProcessId()))
             {
-                targetPid = Manager.GetParentProcess()?.Id ?? 0;
-
-                if (targetPid == 0)
-                {
-                    // The parent process could not be identified.
-                    Logger.LogError("Failed to identify a parent process for binding.");
-                    Exit(Resources.AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE, 1);
-                }
+                // The parent process could not be identified.
+                Logger.LogError("Failed to identify a parent process for binding.");
+                Exit(Resources.AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE, 1);
             }
 
             // We have a valid non-zero PID to monitor.
-            Logger.LogInfo($"Bound to target process: {targetPid}");
+            Logger.LogInfo($"Bound to target process: {_boundProcessId}");
 
             // Sets the keep-awake plan and updates the tray icon.
-            Manager.SetIndefiniteKeepAwake(displayOn, targetPid);
+            Manager.SetIndefiniteKeepAwake(displayOn, _boundProcessId);
 
             // Synchronize with the target process, and trigger Exit() when it finishes.
-            RunnerHelper.WaitForPowerToysRunner(targetPid, () =>
-            {
-                Logger.LogInfo($"Triggered PID-based exit handler for PID {targetPid}.");
-                Exit(Resources.AWAKE_EXIT_BINDING_HOOK_MESSAGE, 0);
-            });
+            WaitForBoundProcess();
         }
 
         private static void AllocateLocalConsole()
         {
             Manager.AllocateConsole();
 
-            _handler = new ConsoleEventHandler(ExitHandler);
-            Manager.SetConsoleControlHandler(_handler, true);
+            _ = Bridge.SetConsoleCtrlHandler(&OnConsoleControl, 1);
 
             Trace.Listeners.Add(new ConsoleTraceListener());
+        }
+
+        // Runs on a thread of the console when its window is closed, Ctrl+C is pressed in it or
+        // the session ends. Exiting is the business of the main thread; this thread tells it and
+        // stays out of the way. Windows ends the process when this returns, so it does not
+        // return while Awake is at it.
+        [UnmanagedCallersOnly]
+        private static int OnConsoleControl(uint controlType)
+        {
+            // Without its window Awake has not got that far yet, or is on its way out already:
+            // there is nobody to tell, and Windows deals with the event.
+            if (TrayHelper.PostToSelf(TrayHelper.ConsoleControlMessage, controlType))
+            {
+                Bridge.Sleep(ConsoleExitTimeoutMilliseconds);
+            }
+
+            return 0;
         }
 
         private static void ScaffoldConfiguration(string settingsPath)
@@ -517,22 +603,14 @@ namespace Awake
             _watcher = new FileSystemWatcher
             {
                 Path = directory,
-                EnableRaisingEvents = true,
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime,
                 Filter = fileName,
             };
 
-            Observable.Merge(
-                Observable.FromEventPattern<FileSystemEventHandler, FileSystemEventArgs>(
-                    h => _watcher.Changed += h,
-                    h => _watcher.Changed -= h),
-                Observable.FromEventPattern<FileSystemEventHandler, FileSystemEventArgs>(
-                    h => _watcher.Created += h,
-                    h => _watcher.Created -= h))
-            .Throttle(TimeSpan.FromMilliseconds(25))
-            .SubscribeOn(TaskPoolScheduler.Default)
-            .Select(e => e.EventArgs)
-            .Subscribe(HandleAwakeConfigChange);
+            // These run on a thread of the thread pool, which only passes the news on.
+            _watcher.Changed += (_, _) => TrayHelper.PostToSelf(TrayHelper.SettingsChangedMessage);
+            _watcher.Created += (_, _) => TrayHelper.PostToSelf(TrayHelper.SettingsChangedMessage);
+            _watcher.EnableRaisingEvents = true;
         }
 
         private static void InitializeSettings()
@@ -541,7 +619,7 @@ namespace Awake
             TrayHelper.SetTray(settings, _startedFromPowerToys);
         }
 
-        private static void HandleAwakeConfigChange(FileSystemEventArgs fileEvent)
+        private static void HandleAwakeConfigChange()
         {
             try
             {

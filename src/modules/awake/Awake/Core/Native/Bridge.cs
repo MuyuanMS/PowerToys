@@ -14,11 +14,11 @@ using Awake.Core.Native.User32;
 
 namespace Awake.Core.Native
 {
+    /// <summary>
+    /// The Win32 entry points Awake talks to.
+    /// </summary>
     internal static unsafe partial class Bridge
     {
-        [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
-        internal delegate int WndProcDelegate(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
-
         // kernel32: console
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -34,8 +34,8 @@ namespace Awake.Core.Native
         [DllImport("kernel32.dll", SetLastError = true)]
         internal static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern bool SetConsoleCtrlHandler(ConsoleEventHandler handler, bool add);
+        [LibraryImport("kernel32.dll")]
+        internal static partial int SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, int add);
 
         // kernel32: files
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
@@ -61,42 +61,69 @@ namespace Awake.Core.Native
         [LibraryImport("kernel32.dll")]
         internal static partial int PowerClearRequest(nint powerRequest, int requestType);
 
+        // kernel32: processes, libraries and synchronization
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint OpenProcess(uint dwDesiredAccess, int bInheritHandle, uint dwProcessId);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint GetCurrentProcess();
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial uint GetCurrentProcessId();
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial void GetSystemTimePreciseAsFileTime(long* lpSystemTimeAsFileTime);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial void Sleep(uint dwMilliseconds);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint GetModuleHandleW(char* lpModuleName);
+
+        // kernel32: thread pool. For a wait the kernel queues the callback when the handle is
+        // signaled, so no thread of ours has to sit blocked on it.
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint CreateThreadpoolWait(delegate* unmanaged<nint, nint, nint, uint, void> pfnwa, void* pv, void* pcbe);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial void SetThreadpoolWait(nint pwa, nint h, void* pftTimeout);
+
         // user32: window and message loop
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        internal static extern IntPtr RegisterClassEx(ref WndClassEx lpwcx);
+        [LibraryImport("user32.dll")]
+        internal static partial ushort RegisterClassExW(WndClassEx* lpwcx);
 
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        internal static extern IntPtr CreateWindowEx(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+        [LibraryImport("user32.dll")]
+        internal static partial nint CreateWindowExW(uint dwExStyle, char* lpClassName, char* lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, void* lpParam);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [LibraryImport("user32.dll")]
+        internal static partial int DestroyWindow(nint hWnd);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool UpdateWindow(IntPtr hWnd);
+        [LibraryImport("user32.dll")]
+        internal static partial nint DefWindowProcW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool DestroyWindow(IntPtr hWnd);
+        [LibraryImport("user32.dll")]
+        internal static partial int GetMessageW(Msg* lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern int DefWindowProc(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+        [LibraryImport("user32.dll")]
+        internal static partial nint DispatchMessageW(Msg* lpMsg);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool GetMessage(out Msg lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+        [LibraryImport("user32.dll")]
+        internal static partial int PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern bool TranslateMessage(ref Msg lpMsg);
+        [LibraryImport("user32.dll")]
+        internal static partial void PostQuitMessage(int nExitCode);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern IntPtr DispatchMessage(ref Msg lpMsg);
+        [LibraryImport("user32.dll")]
+        internal static partial uint RegisterWindowMessageW(char* lpString);
 
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        internal static extern IntPtr SendMessage(IntPtr hWnd, uint msg, nuint wParam, nint lParam);
+        [LibraryImport("user32.dll")]
+        internal static partial nuint SetCoalescableTimer(nint hWnd, nuint nIDEvent, uint uElapse, void* lpTimerFunc, uint uToleranceDelay);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        internal static extern void PostQuitMessage(int nExitCode);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        internal static extern int RegisterWindowMessage(string lpString);
+        [LibraryImport("user32.dll")]
+        internal static partial int KillTimer(nint hWnd, nuint uIDEvent);
 
         // user32: tray menu
         [DllImport("user32.dll", SetLastError = true)]
@@ -127,9 +154,22 @@ namespace Awake.Core.Native
         [DllImport("shell32.dll", SetLastError = true)]
         internal static extern bool Shell_NotifyIcon(int dwMessage, ref NotifyIconData pnid);
 
+        // wtsapi32
+        [LibraryImport("wtsapi32.dll")]
+        internal static partial int WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
+
+        [LibraryImport("wtsapi32.dll")]
+        internal static partial int WTSUnRegisterSessionNotification(nint hWnd);
+
+        [LibraryImport("wtsapi32.dll")]
+        internal static partial int WTSQuerySessionInformationW(nint hServer, int sessionId, int wtsInfoClass, void** ppBuffer, uint* pBytesReturned);
+
+        [LibraryImport("wtsapi32.dll")]
+        internal static partial void WTSFreeMemory(void* pMemory);
+
         // ntdll
-        [DllImport("ntdll.dll")]
-        internal static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, ref ProcessBasicInformation processInformation, int processInformationLength, out int returnLength);
+        [LibraryImport("ntdll.dll")]
+        internal static partial int NtQueryInformationProcess(nint processHandle, int processInformationClass, ProcessBasicInformation* processInformation, uint processInformationLength, uint* returnLength);
 
         // powrprof
         [DllImport("Powrprof.dll", SetLastError = true)]

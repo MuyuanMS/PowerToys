@@ -8,19 +8,38 @@ namespace Awake.Core.Native
     internal sealed class Constants
     {
         // Window Messages
-        internal const uint WM_COMMAND = 0x0111;
-        internal const uint WM_USER = 0x0400U;
+        internal const uint WM_DESTROY = 0x0002;
         internal const uint WM_CLOSE = 0x0010;
-        internal const int WM_CREATE = 0x0001;
-        internal const int WM_DESTROY = 0x0002;
-        internal const int WM_LBUTTONDOWN = 0x0201;
-        internal const int WM_RBUTTONDOWN = 0x0204;
+        internal const uint WM_ENDSESSION = 0x0016;
+        internal const uint WM_TIMECHANGE = 0x001E;
+        internal const uint WM_COMMAND = 0x0111;
+        internal const uint WM_SYSCOMMAND = 0x0112;
+        internal const uint WM_TIMER = 0x0113;
+        internal const uint WM_LBUTTONDOWN = 0x0201;
+        internal const uint WM_RBUTTONDOWN = 0x0204;
         internal const uint WM_POWERBROADCAST = 0x0218;
+        internal const uint WM_WTSSESSION_CHANGE = 0x02B1;
+        internal const uint WM_USER = 0x0400U;
+        internal const uint WM_APP = 0x8000;
+
+        // System commands (WM_SYSCOMMAND)
+        internal const uint SC_CLOSE = 0xF060;
+
+        // Why a session ends for an application (WM_ENDSESSION)
+        internal const uint ENDSESSION_CLOSEAPP = 0x00000001;
+
+        // Window styles
+        internal const uint WS_POPUP = 0x80000000;
 
         // Power Broadcast Event Types
         internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
         internal const int PBT_APMRESUMESUSPEND = 0x0007;
         internal const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
+
+        // Session change notifications (WM_WTSSESSION_CHANGE)
+        internal const int WTS_SESSION_LOCK = 0x7;
+        internal const int WTS_SESSION_UNLOCK = 0x8;
+        internal const uint NOTIFY_FOR_THIS_SESSION = 0;
 
         // Menu Flags
         internal const uint MF_BYPOSITION = 1024;
@@ -44,9 +63,13 @@ namespace Awake.Core.Native
         // Generic Access Rights
         internal const uint GENERIC_WRITE = 0x40000000;
         internal const uint GENERIC_READ = 0x80000000;
+        internal const uint SYNCHRONIZE = 0x00100000;
 
         // What functions return in place of a handle when they fail
         internal const nint INVALID_HANDLE_VALUE = -1;
+
+        // Wait results
+        internal const uint WAIT_OBJECT_0 = 0;
 
         // Notification Icons
         internal const int NIF_ICON = 0x00000002;
@@ -64,6 +87,9 @@ namespace Awake.Core.Native
         // Menu Item Info Flags
         internal const uint MNS_AUTO_DISMISS = 0x10000000;
         internal const uint MIM_STYLE = 0x00000010;
+
+        // Timers
+        internal const uint TIMERV_DEFAULT_COALESCING = 0;
 
         // Attach Console
         internal const int ATTACH_PARENT_PROCESS = -1;
