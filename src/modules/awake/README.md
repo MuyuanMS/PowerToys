@@ -84,19 +84,21 @@ PowerToys.Awake.exe --pid 1234
 
 2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, and a tray notification has to name Awake's icon, so a message from another program is not taken for either.
 
-3. **Nothing Waits That Does Not Have To**
+3. **Small Startup** - Awake reads and writes `settings.json` with a JSON reader and writer of its own. It loads neither the PowerToys settings library nor System.Text.Json; unit tests hold the reader and the writer against both.
+
+4. **Nothing Waits That Does Not Have To**
    - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
    - The settings file is read when its folder reports a change, not each time the settings are needed. When another program holds the file so that a change cannot be read, Awake tries again for about a third of a second, and after that whenever the settings are next needed.
    - The tray menu is put together when the pointer reaches the icon, along with what only the first menu of a process waits for (the font of the menus). The menu is kept until the settings it shows change. A click acts on what the menu showed, also when the settings file changed while the menu was open.
    - Where the icon sits among the hidden icons is something only Explorer knows; Awake remembers the answer once Explorer has given the same one twice.
 
-4. **Dual-Mode Operation**
+5. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-5. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+6. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-6. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
+7. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
 
 ## Key Files
 
@@ -108,7 +110,7 @@ PowerToys.Awake.exe --pid 1234
 | `Core/TrayHelper.cs` | Message window, tray icon & menu |
 | `Core/Settings/SettingsController.cs` | Reads, watches & writes the settings file |
 | `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
-| `Core/Models/` | Awake's own types: tray commands, timers |
+| `Core/Models/` | Awake's own types: modes, tray commands, timers |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
 | `Core/Native/MenuTheme.cs` | Dark menus |
@@ -143,8 +145,9 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 
 - **System.CommandLine** - Command-line parsing
 - **PowerToys.ManagedCommon** - Shared PowerToys utilities
-- **PowerToys.Settings.UI.Lib** - Settings integration
 - **PowerToys.Interop** - Native interop layer
+
+`Awake.UnitTests` additionally references **PowerToys.Settings.UI.Lib**: Awake itself no longer loads it, and the tests compare its own settings handling with it.
 
 ## Configuration
 

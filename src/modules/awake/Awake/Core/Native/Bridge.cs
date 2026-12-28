@@ -273,7 +273,7 @@ namespace Awake.Core.Native
         internal static partial int NtQueryInformationProcess(nint processHandle, int processInformationClass, ProcessBasicInformation* processInformation, uint processInformationLength, uint* returnLength);
 
         // powrprof
-        [DllImport("Powrprof.dll", SetLastError = true)]
-        internal static extern bool GetPwrCapabilities(out SystemPowerCapabilities lpSystemPowerCapabilities);
+        [LibraryImport("powrprof.dll")]
+        internal static partial byte GetPwrCapabilities(SystemPowerCapabilities* lpSystemPowerCapabilities);
     }
 }

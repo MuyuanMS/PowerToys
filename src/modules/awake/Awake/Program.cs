@@ -13,7 +13,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text.Json;
+using System.Text;
 using System.Threading;
 using Awake.Core;
 using Awake.Core.Models;
@@ -25,7 +25,6 @@ using Awake.Core.Settings;
 using Awake.Properties;
 using Awake.Telemetry;
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
 
@@ -40,7 +39,6 @@ namespace Awake
         // How long an Awake that starts waits for one that is there already to leave.
         private const uint InstanceHandoverMilliseconds = 250;
 
-        private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
         private static nint _instanceMutex;
@@ -51,8 +49,6 @@ namespace Awake
         private static nint _boundProcess;
         private static uint _boundProcessId;
         private static string? _boundBy;
-
-        private static SystemPowerCapabilities _powerCapabilities;
 
         /// <summary>
         /// Gets a value indicating whether Awake is bound to another process, as it is when
@@ -97,18 +93,7 @@ namespace Awake
                 ListenForExitRequest();
             }
 
-            try
-            {
-                string appLanguage = LanguageHelper.LoadLanguage();
-                if (!string.IsNullOrEmpty(appLanguage))
-                {
-                    Thread.CurrentThread.CurrentUICulture = new CultureInfo(appLanguage);
-                }
-            }
-            catch (CultureNotFoundException ex)
-            {
-                Logger.LogError("CultureNotFoundException: " + ex.Message);
-            }
+            LoadLanguage();
 
             AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
 
@@ -146,8 +131,7 @@ namespace Awake
 
                     // To make it easier to diagnose future issues, let's get the
                     // system power capabilities and aggregate them in the log.
-                    Bridge.GetPwrCapabilities(out _powerCapabilities);
-                    Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
+                    Logger.LogInfo(DescribePowerCapabilities());
 
                     var result = parseResult.Invoke();
                     LogCLITelemetry(successful: result == 0);
@@ -280,6 +264,34 @@ namespace Awake
             catch (Exception ex)
             {
                 Logger.LogError($"Failed to log CLI telemetry: {ex.Message}");
+            }
+        }
+
+        // The language chosen in the PowerToys settings, when one was chosen there. Otherwise
+        // Awake speaks the display language of Windows.
+        private static void LoadLanguage()
+        {
+            string path = Path.Combine(Core.Constants.GetAppDataDirectory(), Core.Constants.LanguageFileName);
+
+            byte[]? content = NativeFile.ReadAllBytes(path, out _);
+            if (content == null)
+            {
+                return;
+            }
+
+            // A language file that cannot be understood is as good as none.
+            if (!SettingsSerializer.TryReadLanguageTag(content, out string appLanguage) || appLanguage.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                Thread.CurrentThread.CurrentUICulture = new CultureInfo(appLanguage);
+            }
+            catch (CultureNotFoundException ex)
+            {
+                Logger.LogError("CultureNotFoundException: " + ex.Message);
             }
         }
 
@@ -597,6 +609,80 @@ namespace Awake
 
             // Synchronize with the target process, and trigger Exit() when it finishes.
             WaitForBoundProcess();
+        }
+
+        // The power capabilities of the system, as JSON.
+        private static string DescribePowerCapabilities()
+        {
+            SystemPowerCapabilities capabilities = default;
+            Bridge.GetPwrCapabilities(&capabilities);
+
+            StringBuilder json = new(1024);
+
+            AppendFlag(json, "PowerButtonPresent", capabilities.PowerButtonPresent);
+            AppendFlag(json, "SleepButtonPresent", capabilities.SleepButtonPresent);
+            AppendFlag(json, "LidPresent", capabilities.LidPresent);
+            AppendFlag(json, "SystemS1", capabilities.SystemS1);
+            AppendFlag(json, "SystemS2", capabilities.SystemS2);
+            AppendFlag(json, "SystemS3", capabilities.SystemS3);
+            AppendFlag(json, "SystemS4", capabilities.SystemS4);
+            AppendFlag(json, "SystemS5", capabilities.SystemS5);
+            AppendFlag(json, "HiberFilePresent", capabilities.HiberFilePresent);
+            AppendFlag(json, "FullWake", capabilities.FullWake);
+            AppendFlag(json, "VideoDimPresent", capabilities.VideoDimPresent);
+            AppendFlag(json, "ApmPresent", capabilities.ApmPresent);
+            AppendFlag(json, "UpsPresent", capabilities.UpsPresent);
+            AppendFlag(json, "ThermalControl", capabilities.ThermalControl);
+            AppendFlag(json, "ProcessorThrottle", capabilities.ProcessorThrottle);
+            AppendNumber(json, "ProcessorMinThrottle", capabilities.ProcessorMinThrottle);
+            AppendNumber(json, "ProcessorMaxThrottle", capabilities.ProcessorMaxThrottle);
+            AppendFlag(json, "FastSystemS4", capabilities.FastSystemS4);
+            AppendFlag(json, "Hiberboot", capabilities.Hiberboot);
+            AppendFlag(json, "WakeAlarmPresent", capabilities.WakeAlarmPresent);
+            AppendFlag(json, "AoAc", capabilities.AoAc);
+            AppendFlag(json, "DiskSpinDown", capabilities.DiskSpinDown);
+            AppendNumber(json, "HiberFileType", capabilities.HiberFileType);
+            AppendFlag(json, "AoAcConnectivitySupported", capabilities.AoAcConnectivitySupported);
+            AppendFlag(json, "SystemBatteriesPresent", capabilities.SystemBatteriesPresent);
+            AppendFlag(json, "BatteriesAreShortTerm", capabilities.BatteriesAreShortTerm);
+
+            AppendName(json, "BatteryScale").Append('[');
+            AppendBatteryScale(json, capabilities.BatteryScale0).Append(',');
+            AppendBatteryScale(json, capabilities.BatteryScale1).Append(',');
+            AppendBatteryScale(json, capabilities.BatteryScale2).Append(']');
+
+            AppendState(json, "AcOnLineWake", capabilities.AcOnLineWake);
+            AppendState(json, "SoftLidWake", capabilities.SoftLidWake);
+            AppendState(json, "RtcWake", capabilities.RtcWake);
+            AppendState(json, "MinDeviceWakeState", capabilities.MinDeviceWakeState);
+            AppendState(json, "DefaultLowLatencyWake", capabilities.DefaultLowLatencyWake);
+
+            return json.Append('}').ToString();
+        }
+
+        private static StringBuilder AppendName(StringBuilder json, string name)
+        {
+            return json.Append(json.Length == 0 ? '{' : ',').Append('"').Append(name).Append("\":");
+        }
+
+        private static void AppendFlag(StringBuilder json, string name, byte value)
+        {
+            AppendName(json, name).Append(value != 0 ? "true" : "false");
+        }
+
+        private static void AppendNumber(StringBuilder json, string name, uint value)
+        {
+            AppendName(json, name).Append(value);
+        }
+
+        private static void AppendState(StringBuilder json, string name, SystemPowerState value)
+        {
+            AppendName(json, name).Append('"').Append(value.ToString()).Append('"');
+        }
+
+        private static StringBuilder AppendBatteryScale(StringBuilder json, BatteryReportingScale scale)
+        {
+            return json.Append("{\"Granularity\":").Append(scale.Granularity).Append(",\"Capacity\":").Append(scale.Capacity).Append('}');
         }
 
         private static void AllocateLocalConsole()

@@ -44,6 +44,18 @@ Users can access Awake through the PowerToys system tray icon. From there, they 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.
 
+## Unit tests
+
+`src\modules\awake\Awake.UnitTests` covers the keep-awake state logic and every piece Awake implements itself in
+place of a shared library: the settings file (compared with `Settings.UI.Library` and `System.Text.Json`, byte for
+byte and on generated documents), shared constants, native structure layouts and the tray texts. When one of these
+tests fails after a change elsewhere in PowerToys, Awake's own copy has to follow that change.
+
+```powershell
+tools\build\build.cmd -Path src\modules\awake\Awake.UnitTests -Platform x64 -Configuration Release
+& .\x64\Release\tests\Awake.UnitTests\Awake.UnitTests.exe
+```
+
 ## UI tests
 
 `src\modules\awake\Awake.UITests` uses `Microsoft.PowerToys.UITest` and winappcli.

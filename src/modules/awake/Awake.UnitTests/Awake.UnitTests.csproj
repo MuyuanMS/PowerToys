@@ -22,4 +22,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Awake\Awake.csproj" />
   </ItemGroup>
+
+  <!-- What Awake's own, lighter copies are held against: the settings types and their JSON. Awake itself does not
+       reference this. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
+  </ItemGroup>
 </Project>

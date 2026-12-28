@@ -27,8 +27,10 @@ namespace Awake.Core
         internal const string AppDataFolder = @"Microsoft\PowerToys";
 
         internal const string SettingsFileName = "settings.json";
+        internal const string LanguageFileName = "language.json";
 
         private static string? _appDataDirectory;
+        private static string? _version;
 
         /// <summary>
         /// Returns the PowerToys data folder of the current user.
@@ -36,6 +38,20 @@ namespace Awake.Core
         internal static string GetAppDataDirectory()
         {
             return _appDataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppDataFolder);
+        }
+
+        /// <summary>
+        /// Returns the version of this build of Awake: the name of its log folder, and the
+        /// version it writes to the settings file.
+        /// </summary>
+        /// <remarks>
+        /// This is the version of the assembly. Its file version, which ManagedCommon.Logger names
+        /// the log folder after, is the same in every build of PowerToys, and a unit test makes
+        /// sure it stays that way.
+        /// </remarks>
+        internal static string GetVersion()
+        {
+            return _version ??= typeof(Constants).Assembly.GetName().Version?.ToString() ?? "Unknown";
         }
     }
 }

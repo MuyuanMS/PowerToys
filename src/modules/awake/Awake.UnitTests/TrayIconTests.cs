@@ -47,6 +47,15 @@ public class TrayIconTests
         }
     }
 
+    [TestMethod]
+    public void DefaultTrayTimes_AreHalfAnHourAnHourAndTwoHours()
+    {
+        Assert.AreEqual(3, TrayHelper.DefaultTrayTimeCount);
+        Assert.AreEqual(30u * 60, TrayHelper.GetDefaultTrayTime(0));
+        Assert.AreEqual(60u * 60, TrayHelper.GetDefaultTrayTime(1));
+        Assert.AreEqual(120u * 60, TrayHelper.GetDefaultTrayTime(2));
+    }
+
     // Returns the sizes of the square pictures in an icon file.
     private static HashSet<int> ReadPictureSizes(string path)
     {

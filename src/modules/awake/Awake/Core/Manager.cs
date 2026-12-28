@@ -3,18 +3,15 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Text;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Settings;
 using Awake.Properties;
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.Win32;
 
@@ -48,11 +45,6 @@ namespace Awake.Core
         // A wait longer than this ends a little early and may be batched with other wake-ups of
         // the system; what is left is then waited out precisely.
         private const long PreciseTimerMilliseconds = 60_000;
-
-        private static readonly CompositeFormat AwakeMinute = CompositeFormat.Parse(Resources.AWAKE_MINUTE);
-        private static readonly CompositeFormat AwakeMinutes = CompositeFormat.Parse(Resources.AWAKE_MINUTES);
-        private static readonly CompositeFormat AwakeHour = CompositeFormat.Parse(Resources.AWAKE_HOUR);
-        private static readonly CompositeFormat AwakeHours = CompositeFormat.Parse(Resources.AWAKE_HOURS);
 
         private static bool _isDisplayOn;
         private static bool _isScreenLocked;
@@ -238,7 +230,7 @@ namespace Awake.Core
                 return;
             }
 
-            Logger.LogInfo("Power event received. Reapplying awake state for mode: " + CurrentOperatingMode);
+            Logger.LogInfo("Power event received. Reapplying awake state for mode: " + GetModeName(CurrentOperatingMode));
             ApplyAwakeState();
 
             // The computer may have slept through the end of the keep-awake.
@@ -413,28 +405,16 @@ namespace Awake.Core
             }
         }
 
-        /// <summary>
-        /// Generates the default system tray options in situations where no custom options are provided.
-        /// </summary>
-        /// <returns>Returns a dictionary of default Awake timed interval options.</returns>
-        internal static Dictionary<string, uint> GetDefaultTrayOptions()
+        internal static string GetModeName(AwakeMode mode)
         {
-            Dictionary<string, uint> optionsList = new()
+            return mode switch
             {
-                { string.Format(CultureInfo.InvariantCulture, AwakeMinutes, 30), 1800 },
-                { string.Format(CultureInfo.InvariantCulture, AwakeHour, 1), 3600 },
-                { string.Format(CultureInfo.InvariantCulture, AwakeHours, 2), 7200 },
+                AwakeMode.PASSIVE => "PASSIVE",
+                AwakeMode.INDEFINITE => "INDEFINITE",
+                AwakeMode.TIMED => "TIMED",
+                AwakeMode.EXPIRABLE => "EXPIRABLE",
+                _ => ((int)mode).ToString(CultureInfo.InvariantCulture),
             };
-            return optionsList;
-        }
-
-        /// <summary>
-        /// Returns the intervals the tray menu offers: the ones from the settings, or the default
-        /// ones when there are none.
-        /// </summary>
-        internal static Dictionary<string, uint> GetTrayOptions(AwakeProperties settings)
-        {
-            return settings.CustomTrayTimes.Count > 0 ? settings.CustomTrayTimes : GetDefaultTrayOptions();
         }
 
         private static void LogExpirableKeepAwakeRequest(DateTimeOffset expireAt, bool keepDisplayOn, string callerName)

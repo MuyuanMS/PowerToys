@@ -5,6 +5,7 @@
 using Awake.Core.Native.Gdi32;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
+using Awake.Core.Native.Powrprof;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -43,8 +44,10 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(976, sizeof(NotifyIconData), "NOTIFYICONDATAW");
         Assert.AreEqual(40, sizeof(NotifyIconIdentifier), "NOTIFYICONIDENTIFIER");
 
-        // minwinbase.h, winternl.h
+        // minwinbase.h, winnt.h, winternl.h
         Assert.AreEqual(32, sizeof(ReasonContext), "REASON_CONTEXT");
+        Assert.AreEqual(76, sizeof(SystemPowerCapabilities), "SYSTEM_POWER_CAPABILITIES");
+        Assert.AreEqual(8, sizeof(BatteryReportingScale), "BATTERY_REPORTING_SCALE");
         Assert.AreEqual(48, sizeof(ProcessBasicInformation), "PROCESS_BASIC_INFORMATION");
     }
 
@@ -126,6 +129,18 @@ public unsafe class NativeLayoutTests
         Assert.AreEqual(8, Offset(&windowClass, &windowClass.LpfnWndProc));
         Assert.AreEqual(24, Offset(&windowClass, &windowClass.HInstance));
         Assert.AreEqual(64, Offset(&windowClass, &windowClass.LpszClassName));
+    }
+
+    [TestMethod]
+    public void SystemPowerCapabilities_PlacesItsMembersWhereThePowerManagerWritesThem()
+    {
+        SystemPowerCapabilities capabilities = default;
+
+        Assert.AreEqual(23, Offset(&capabilities, &capabilities.AoAcConnectivitySupported));
+        Assert.AreEqual(30, Offset(&capabilities, &capabilities.SystemBatteriesPresent));
+        Assert.AreEqual(32, Offset(&capabilities, &capabilities.BatteryScale0));
+        Assert.AreEqual(56, Offset(&capabilities, &capabilities.AcOnLineWake));
+        Assert.AreEqual(72, Offset(&capabilities, &capabilities.DefaultLowLatencyWake));
     }
 
     [TestMethod]

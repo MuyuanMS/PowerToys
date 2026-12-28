@@ -3,14 +3,11 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 
 namespace Awake.Core.Settings
@@ -62,7 +59,7 @@ namespace Awake.Core.Settings
         private static string? _directory;
         private static string? _path;
 
-        private static AwakeSettings? _settings;
+        private static AwakeSettingsModel? _settings;
 
         // What the file held when Awake last read or wrote it, whether that could be understood,
         // when the file was written and when Awake acted on it.
@@ -96,7 +93,7 @@ namespace Awake.Core.Settings
         /// <summary>
         /// Gets the settings as Awake knows them, or null when the file never could be read.
         /// </summary>
-        internal static AwakeSettings? Current => _settings;
+        internal static AwakeSettingsModel? Current => _settings;
 
         /// <summary>
         /// Reads the settings file for the first time, creating it with default settings when it
@@ -119,7 +116,7 @@ namespace Awake.Core.Settings
             {
                 Logger.LogError("The settings file does not exist. Scaffolding default configuration...");
 
-                _settings = new AwakeSettings();
+                _settings = new AwakeSettingsModel();
                 Save();
 
                 if (_watch == 0)
@@ -248,13 +245,13 @@ namespace Awake.Core.Settings
                 return;
             }
 
-            AwakeProperties settings = _settings!.Properties;
+            AwakeSettingsModel settings = _settings!;
 
-            if (settings.Mode != AwakeMode.INDEFINITE)
+            if (settings.Mode != (int)AwakeMode.INDEFINITE)
             {
                 PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
 
-                settings.Mode = AwakeMode.INDEFINITE;
+                settings.Mode = (int)AwakeMode.INDEFINITE;
 
                 // Awake does what was asked for and then writes it down. Writing the file takes
                 // its time, and whoever asked is not kept waiting for it. The same goes for the
@@ -278,13 +275,13 @@ namespace Awake.Core.Settings
             // else to do if it cannot be read.
             CatchUp();
 
-            AwakeProperties? settings = _settings?.Properties;
+            AwakeSettingsModel? settings = _settings;
 
-            if (settings != null && settings.Mode != AwakeMode.PASSIVE)
+            if (settings != null && settings.Mode != (int)AwakeMode.PASSIVE)
             {
                 Manager.LogPassiveKeepAwakeRequest(callerName);
 
-                settings.Mode = AwakeMode.PASSIVE;
+                settings.Mode = (int)AwakeMode.PASSIVE;
                 ProcessSettings();
                 Save();
             }
@@ -301,7 +298,7 @@ namespace Awake.Core.Settings
         {
             if (EnsureCurrent())
             {
-                StartTimed(seconds, _settings!.Properties.KeepDisplayOn, callerName, 0);
+                StartTimed(seconds, _settings!.KeepDisplayOn, callerName, 0);
             }
         }
 
@@ -316,16 +313,17 @@ namespace Awake.Core.Settings
                 return;
             }
 
-            AwakeProperties settings = _settings!.Properties;
-            Dictionary<string, uint> intervals = Manager.GetTrayOptions(settings);
+            AwakeSettingsModel settings = _settings!;
+            int count = settings.TrayTimeCount == 0 ? TrayHelper.DefaultTrayTimeCount : settings.TrayTimeCount;
 
-            if (index >= 0 && index < intervals.Count)
+            if (index >= 0 && index < count)
             {
-                StartTimed(intervals.Values.ElementAt(index), settings.KeepDisplayOn, callerName, 0);
+                uint targetTime = settings.TrayTimeCount == 0 ? TrayHelper.GetDefaultTrayTime(index) : settings.TrayTimeSeconds[index];
+                StartTimed(targetTime, settings.KeepDisplayOn, callerName, 0);
             }
             else
             {
-                Logger.LogError("Custom tray time index " + index + " is out of range. Available entries: " + intervals.Count);
+                Logger.LogError("Custom tray time index " + index + " is out of range. Available entries: " + count);
             }
         }
 
@@ -346,7 +344,7 @@ namespace Awake.Core.Settings
                 return;
             }
 
-            AwakeProperties settings = _settings!.Properties;
+            AwakeSettingsModel settings = _settings!;
             bool keepDisplayOn = !(shown ?? settings.KeepDisplayOn);
 
             if (settings.KeepDisplayOn != keepDisplayOn)
@@ -370,7 +368,7 @@ namespace Awake.Core.Settings
                 return;
             }
 
-            AwakeProperties settings = _settings!.Properties;
+            AwakeSettingsModel settings = _settings!;
             bool allowDisplayOff = !(shown ?? settings.AllowDisplayOffWhileLocked);
 
             if (settings.AllowDisplayOffWhileLocked != allowDisplayOff)
@@ -381,9 +379,9 @@ namespace Awake.Core.Settings
         }
 
         // A change of how the display is treated, made from the tray.
-        private static void ApplyDisplayChange(AwakeProperties settings)
+        private static void ApplyDisplayChange(AwakeSettingsModel settings)
         {
-            if (settings.Mode == AwakeMode.TIMED && Manager.IsTimedKeepAwakeRunning)
+            if (settings.Mode == (int)AwakeMode.TIMED && Manager.IsTimedKeepAwakeRunning)
             {
                 // The keep-awake goes on with the time it has left; only what it asks of the
                 // display changes.
@@ -486,7 +484,7 @@ namespace Awake.Core.Settings
                     // Awake changed its settings and could not write them, so it no longer goes
                     // by what the file says. Now another program has written the file: what it
                     // says is asked for, and Awake goes by it again.
-                    if (SettingsSerializer.TryDeserialize(content, out AwakeSettings? same))
+                    if (SettingsSerializer.TryDeserialize(content, out AwakeSettingsModel? same))
                     {
                         _settings = same;
                     }
@@ -506,7 +504,7 @@ namespace Awake.Core.Settings
                 return true;
             }
 
-            if (!SettingsSerializer.TryDeserialize(content, out AwakeSettings? settings))
+            if (!SettingsSerializer.TryDeserialize(content, out AwakeSettingsModel? settings))
             {
                 // Half written, most likely.
                 if (!RetryRead("The settings file does not hold valid settings."))
@@ -583,13 +581,13 @@ namespace Awake.Core.Settings
         // Does what the settings say.
         private static void ProcessSettings()
         {
-            AwakeProperties settings = _settings!.Properties;
+            AwakeSettingsModel settings = _settings!;
 
-            Logger.LogInfo("Identified custom time shortcuts for the tray: " + settings.CustomTrayTimes.Count);
+            Logger.LogInfo("Identified custom time shortcuts for the tray: " + settings.TrayTimeCount);
 
             Manager.SetAllowDisplayOffWhileLocked(settings.AllowDisplayOffWhileLocked);
 
-            switch (settings.Mode)
+            switch ((AwakeMode)settings.Mode)
             {
                 case AwakeMode.PASSIVE:
                     Manager.SetPassiveKeepAwake();
@@ -633,11 +631,11 @@ namespace Awake.Core.Settings
         // is going to have it, and then written.
         private static void StartTimed(uint seconds, bool keepDisplayOn, string callerName, int depth)
         {
-            AwakeProperties settings = _settings!.Properties;
+            AwakeSettingsModel settings = _settings!;
 
             TrayText.ToIntervalHoursAndMinutes(seconds, out uint hours, out uint minutes);
 
-            bool settingsChanged = settings.Mode != AwakeMode.TIMED ||
+            bool settingsChanged = settings.Mode != (int)AwakeMode.TIMED ||
                                    settings.IntervalHours != hours ||
                                    settings.IntervalMinutes != minutes;
 
@@ -645,11 +643,11 @@ namespace Awake.Core.Settings
             {
                 Manager.LogTimedKeepAwakeRequest(seconds, keepDisplayOn, callerName);
 
-                settings.Mode = AwakeMode.TIMED;
+                settings.Mode = (int)AwakeMode.TIMED;
                 settings.IntervalHours = hours;
                 settings.IntervalMinutes = minutes;
 
-                Logger.LogInfo("Identified custom time shortcuts for the tray: " + settings.CustomTrayTimes.Count);
+                Logger.LogInfo("Identified custom time shortcuts for the tray: " + settings.TrayTimeCount);
                 Manager.SetAllowDisplayOffWhileLocked(settings.AllowDisplayOffWhileLocked);
 
                 StartTimed((hours * 3600) + (minutes * 60), settings.KeepDisplayOn, ProcessSettingsCallerName, depth + 1);

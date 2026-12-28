@@ -3,9 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -14,7 +13,6 @@ using Awake.Core.Native.User32;
 using Awake.Core.Settings;
 using Awake.Properties;
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Library;
 
 namespace Awake.Core
 {
@@ -42,6 +40,8 @@ namespace Awake.Core
 
         /// <summary>Posted when the console window is closed or Ctrl+C is pressed in it.</summary>
         internal const uint ConsoleControlMessage = Native.Constants.WM_APP + 4;
+
+        internal const int DefaultTrayTimeCount = 3;
 
         private const uint FirstApplicationMessage = ExitSignalMessage;
         private const uint LastApplicationMessage = ConsoleControlMessage;
@@ -90,8 +90,8 @@ namespace Awake.Core
         // The menu and the settings it shows. It is kept for as long as it shows them as they
         // are: see EnsureMenu.
         private static nint _menu;
-        private static AwakeSettings? _menuSettings;
-        private static AwakeMode _menuMode;
+        private static AwakeSettingsModel? _menuSettings;
+        private static int _menuMode;
         private static bool _menuKeepDisplayOn;
         private static bool _menuAllowDisplayOff;
 
@@ -270,6 +270,16 @@ namespace Awake.Core
             // From here on timers and icon updates have nowhere to go.
             _window = 0;
             _ = Bridge.DestroyWindow(window);
+        }
+
+        internal static uint GetDefaultTrayTime(int index)
+        {
+            return index switch
+            {
+                0 => 1800,
+                1 => 3600,
+                _ => 7200,
+            };
         }
 
         [UnmanagedCallersOnly]
@@ -525,12 +535,17 @@ namespace Awake.Core
                     }
 
                     // The intervals are numbered from TC_TIME on, in the order of the menu.
-                    Dictionary<string, uint> shown = Manager.GetTrayOptions(_menuSettings!.Properties);
-                    int index = (int)(command - (uint)TrayCommands.TC_TIME);
+                    AwakeSettingsModel? shown = _menuSettings;
+                    int trayTimeCount = shown?.TrayTimeCount ?? 0;
+                    uint index = command - (uint)TrayCommands.TC_TIME;
 
-                    if (index < shown.Count)
+                    if (trayTimeCount == 0 && index < DefaultTrayTimeCount)
                     {
-                        SettingsController.SetTimed(shown.Values.ElementAt(index), TrayCommandCallerName);
+                        SettingsController.SetTimed(GetDefaultTrayTime((int)index), TrayCommandCallerName);
+                    }
+                    else if (index < (uint)trayTimeCount)
+                    {
+                        SettingsController.SetTimed(shown!.TrayTimeSeconds[index], TrayCommandCallerName);
                     }
 
                     break;
@@ -736,13 +751,13 @@ namespace Awake.Core
         // changed since. Of what it shows, the mode and the two settings below it change while
         // Awake runs, and are compared. The intervals are those of the settings as they were
         // read, which stay as they are; a file that is read again gives other settings.
-        private static nint EnsureMenu(AwakeSettings settings)
+        private static nint EnsureMenu(AwakeSettingsModel settings)
         {
             if (_menu != 0 &&
                 ReferenceEquals(_menuSettings, settings) &&
-                _menuMode == settings.Properties.Mode &&
-                _menuKeepDisplayOn == settings.Properties.KeepDisplayOn &&
-                _menuAllowDisplayOff == settings.Properties.AllowDisplayOffWhileLocked)
+                _menuMode == settings.Mode &&
+                _menuKeepDisplayOn == settings.KeepDisplayOn &&
+                _menuAllowDisplayOff == settings.AllowDisplayOffWhileLocked)
             {
                 return _menu;
             }
@@ -754,11 +769,11 @@ namespace Awake.Core
 
             // What the menu shows is also what its entries act on: see OnMenuCommand. Nothing
             // here changes while a menu is open.
-            _menu = CreateTrayMenu(settings.Properties, Program.StartedFromPowerToys);
+            _menu = CreateTrayMenu(settings, Program.StartedFromPowerToys);
             _menuSettings = settings;
-            _menuMode = settings.Properties.Mode;
-            _menuKeepDisplayOn = settings.Properties.KeepDisplayOn;
-            _menuAllowDisplayOff = settings.Properties.AllowDisplayOffWhileLocked;
+            _menuMode = settings.Mode;
+            _menuKeepDisplayOn = settings.KeepDisplayOn;
+            _menuAllowDisplayOff = settings.AllowDisplayOffWhileLocked;
 
             return _menu;
         }
@@ -934,7 +949,7 @@ namespace Awake.Core
 
         // Puts the tray menu together. That happens when the pointer comes to the icon, or at
         // the latest when the menu is asked for: Awake spends nothing on a menu nobody goes near.
-        private static nint CreateTrayMenu(AwakeProperties settings, bool startedFromPowerToys)
+        private static nint CreateTrayMenu(AwakeSettingsModel settings, bool startedFromPowerToys)
         {
             nint menu = Bridge.CreatePopupMenu();
             if (menu == 0)
@@ -949,13 +964,21 @@ namespace Awake.Core
             menuInfo.DwStyle = Native.Constants.MNS_AUTO_DISMISS;
             _ = Bridge.SetMenuInfo(menu, &menuInfo);
 
-            AwakeMode mode = settings.Mode;
+            AwakeMode mode = (AwakeMode)settings.Mode;
 
             nint intervals = Bridge.CreatePopupMenu();
-            uint command = (uint)TrayCommands.TC_TIME;
-            foreach (string name in Manager.GetTrayOptions(settings).Keys)
+            if (settings.TrayTimeCount == 0)
             {
-                AppendMenuItem(intervals, command++, name);
+                AppendMenuItem(intervals, (uint)TrayCommands.TC_TIME, GetIntervalName(Resources.AWAKE_MINUTES, 30));
+                AppendMenuItem(intervals, (uint)TrayCommands.TC_TIME + 1, GetIntervalName(Resources.AWAKE_HOUR, 1));
+                AppendMenuItem(intervals, (uint)TrayCommands.TC_TIME + 2, GetIntervalName(Resources.AWAKE_HOURS, 2));
+            }
+            else
+            {
+                for (int i = 0; i < settings.TrayTimeCount; i++)
+                {
+                    AppendMenuItem(intervals, (uint)TrayCommands.TC_TIME + (uint)i, settings.TrayTimeNames[i]);
+                }
             }
 
             // Awake is in one mode at a time. The one it is in is marked the way one choice out
@@ -977,6 +1000,12 @@ namespace Awake.Core
             }
 
             return menu;
+        }
+
+        // The name of an interval in the menu, such as "30 minutes".
+        private static string GetIntervalName(string format, int number)
+        {
+            return string.Format(CultureInfo.InvariantCulture, format, number);
         }
 
         private static void AppendMenuItem(nint menu, uint command, string text, uint type = Native.Constants.MFT_STRING, bool isChecked = false, bool disabled = false, nint submenu = 0)
