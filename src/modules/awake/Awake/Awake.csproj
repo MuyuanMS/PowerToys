@@ -26,6 +26,19 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <!-- Awake formats and parses dates with the globalization support Windows has built in (NLS)
+       instead of loading ICU, which takes 10 to 35 ms to get going the first time a date is
+       formatted or parsed. Dates then also look the way Windows itself shows them. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" Trim="true" />
+  </ItemGroup>
+
+  <!-- Awake needs no background garbage collection for the few kilobytes it allocates. Without
+       it the runtime does not create a thread for it. -->
+  <PropertyGroup>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
   <ItemGroup>
     <None Remove="Assets\Awake\Awake.ico" />
     <None Remove="Assets\Awake\disabled.ico" />

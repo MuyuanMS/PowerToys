@@ -121,6 +121,7 @@ namespace Awake.Core.Native
         internal const nint HKEY_LOCAL_MACHINE = unchecked((int)0x80000002);
         internal const uint KEY_READ = 0x00020019;
         internal const uint RRF_RT_REG_SZ = 0x00000002;
+        internal const uint RRF_RT_REG_DWORD = 0x00000010;
 
         // Notification Icons
         internal const uint NIF_MESSAGE = 0x00000001;
@@ -136,6 +137,9 @@ namespace Awake.Core.Native
         internal const uint NIN_KEYSELECT = WM_USER + 1;
         internal const uint NIN_POPUPOPEN = WM_USER + 6;
         internal const uint NIN_POPUPCLOSE = WM_USER + 7;
+
+        // ImmDisableIME: every thread of the process
+        internal const uint IME_DISABLE_FOR_PROCESS = 0xFFFFFFFF;
 
         // Icons, displays and system metrics
         internal const uint IMAGE_ICON = 1;

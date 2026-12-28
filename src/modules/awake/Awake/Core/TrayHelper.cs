@@ -6,6 +6,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Shell32;
@@ -37,8 +38,11 @@ namespace Awake.Core
         /// <summary>Posted when something changed in the settings folder.</summary>
         internal const uint SettingsChangedMessage = Native.Constants.WM_APP + 3;
 
+        /// <summary>Posted by Awake to itself for each step of the work it does once it is up.</summary>
+        internal const uint DeferredStartupMessage = Native.Constants.WM_APP + 4;
+
         /// <summary>Posted when the console window is closed or Ctrl+C is pressed in it.</summary>
-        internal const uint ConsoleControlMessage = Native.Constants.WM_APP + 4;
+        internal const uint ConsoleControlMessage = Native.Constants.WM_APP + 5;
 
         internal const int DefaultTrayTimeCount = 3;
 
@@ -71,11 +75,13 @@ namespace Awake.Core
         // What the messages Awake posts to itself carry, for the window to know them by.
         private static nint _messageKey;
 
-        // What the icon is to show, whether the shell was asked for it and whether it has it.
+        // What the icon is to show, whether the shell was asked for it and whether it has it, and
+        // whether showing it is put off because Awake is still working out what to show.
         private static string? _text;
         private static TrayIcon _icon;
         private static bool _iconAnnounced;
         private static bool _iconAdded;
+        private static bool _iconHeld = true;
         private static int _addAttempts;
 
         // The icons loaded so far, the scaling of the display they were loaded for, and the icons
@@ -114,6 +120,11 @@ namespace Awake.Core
         /// </summary>
         internal static bool CreateWindow()
         {
+            // Nobody types anything into Awake. Saying so before the first window exists keeps
+            // Windows from setting up text input for it: a library less to load, and a quicker
+            // window.
+            _ = Bridge.ImmDisableIME(Native.Constants.IME_DISABLE_FOR_PROCESS);
+
             nint instance = Bridge.GetModuleHandleW(null);
 
             // Something no other program comes up with: the time, to the tick, and this process.
@@ -203,7 +214,7 @@ namespace Awake.Core
             _text = text;
             _icon = icon;
 
-            if (_window == 0)
+            if (_iconHeld || _window == 0)
             {
                 return;
             }
@@ -215,6 +226,17 @@ namespace Awake.Core
                 _addAttempts = 0;
             }
 
+            UpdateShellIcon();
+        }
+
+        /// <summary>
+        /// Shows the tray icon. Until this is called the icon is only described, so that it
+        /// appears once, with its final picture and text.
+        /// </summary>
+        internal static void ShowShellIcon()
+        {
+            _iconHeld = false;
+            _text ??= Constants.FullAppName;
             UpdateShellIcon();
         }
 
@@ -1292,7 +1314,11 @@ namespace Awake.Core
             }
 
             DiscardIcons();
-            UpdateShellIcon();
+
+            if (!_iconHeld)
+            {
+                UpdateShellIcon();
+            }
         }
 
         // Forgets the icons loaded so far. They are loaded again, at the size that is right

@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 using Awake.Core.Native.Gdi32;
@@ -11,11 +12,29 @@ using Awake.Core.Native.Powrprof;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 
+// Nothing in Awake relies on the runtime to convert data on the way to or from native code.
+// Saying so lets the runtime, and compilers that work ahead of time, call native functions directly.
+[assembly: DisableRuntimeMarshalling]
+
+// Everything Awake calls is part of Windows. Its libraries are taken from the system folder and
+// from nowhere else: nothing is looked for next to the executable first, and a library of the
+// same name that somebody put there is never loaded.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace Awake.Core.Native
 {
     /// <summary>
     /// The Win32 entry points Awake talks to.
     /// </summary>
+    /// <remarks>
+    /// Every signature is blittable: integers, handles and pointers only. The runtime can then call
+    /// straight into the operating system instead of generating and compiling a marshalling stub the
+    /// first time each function is used, which matters because nearly all of them are first used
+    /// while Awake starts. Strings are passed as pointers to pinned, null-terminated UTF-16 text and
+    /// BOOL results are returned as <see cref="int"/>. For the same reason no function is declared
+    /// with <c>SetLastError</c>, which would wrap it in a generated method: where the error code of
+    /// a failed call matters, it is read with <see cref="Marshal.GetLastSystemError"/> on the spot.
+    /// </remarks>
     internal static unsafe partial class Bridge
     {
         // kernel32: console
@@ -93,6 +112,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         internal static partial uint GetCurrentProcessId();
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int GetProcessTimes(nint hProcess, long* lpCreationTime, long* lpExitTime, long* lpKernelTime, long* lpUserTime);
 
         [LibraryImport("kernel32.dll")]
         internal static partial void GetSystemTimePreciseAsFileTime(long* lpSystemTimeAsFileTime);
@@ -260,6 +282,10 @@ namespace Awake.Core.Native
 
         [LibraryImport("shell32.dll")]
         internal static partial int Shell_NotifyIconGetRect(NotifyIconIdentifier* identifier, Rect* iconLocation);
+
+        // imm32
+        [LibraryImport("imm32.dll")]
+        internal static partial int ImmDisableIME(uint idThread);
 
         // advapi32
         [LibraryImport("advapi32.dll")]

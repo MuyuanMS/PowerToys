@@ -66,6 +66,7 @@ namespace Awake.Core
         // itself, the text that waits to be shown in it (the window is opened after Awake has
         // started), and whether a thread pool thread is showing it.
         private static bool _consoleEnabled;
+        private static bool _consolePaused;
         private static nint _console;
         private static StringBuilder? _consolePending;
         private static bool _consoleWriting;
@@ -96,6 +97,17 @@ namespace Awake.Core
             lock (_gate)
             {
                 _consoleEnabled = true;
+            }
+        }
+
+        /// <summary>
+        /// Keeps the entries logged from now on out of the console window, or lets them in again.
+        /// </summary>
+        internal static void PauseConsoleOutput(bool pause)
+        {
+            lock (_gate)
+            {
+                _consolePaused = pause;
             }
         }
 
@@ -310,7 +322,7 @@ namespace Awake.Core
                 entry.MemberName = memberName;
                 entry.SourceFilePath = sourceFilePath;
                 entry.SourceLineNumber = sourceLineNumber;
-                entry.Console = _consoleEnabled;
+                entry.Console = _consoleEnabled && !_consolePaused;
             }
 
             // Errors are worth the write right now: something is wrong and Awake might not get the

@@ -5,9 +5,10 @@
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
+
 using Awake.Core.Models;
 using Awake.Core.Native;
-using Microsoft.PowerToys.Telemetry;
+using Awake.Telemetry;
 
 namespace Awake.Core.Settings
 {
@@ -248,7 +249,7 @@ namespace Awake.Core.Settings
 
             if (settings.Mode != (int)AwakeMode.INDEFINITE)
             {
-                PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
+                TelemetryWriter.Write(TelemetryEventKind.IndefiniteKeepAwake);
 
                 settings.Mode = (int)AwakeMode.INDEFINITE;
 
@@ -384,7 +385,7 @@ namespace Awake.Core.Settings
             {
                 // The keep-awake goes on with the time it has left; only what it asks of the
                 // display changes.
-                PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeTimedKeepAwakeEvent());
+                TelemetryWriter.Write(TelemetryEventKind.TimedKeepAwake);
                 Manager.UpdateDisplaySettings(settings.KeepDisplayOn, settings.AllowDisplayOffWhileLocked);
             }
             else

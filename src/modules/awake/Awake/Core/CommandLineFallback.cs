@@ -8,6 +8,7 @@ using System.CommandLine.Parsing;
 
 using Awake.Core.Models;
 using Awake.Properties;
+using Awake.Telemetry;
 
 namespace Awake.Core
 {
@@ -52,7 +53,7 @@ namespace Awake.Core
             if (parseResult.Errors.Count > 0)
             {
                 // Shows errors and returns non-zero.
-                Program.LogCLITelemetry(successful: false);
+                TelemetryWriter.Write(TelemetryEventKind.CliCommandFailed);
                 exitCode = parseResult.Invoke();
                 return false;
             }
