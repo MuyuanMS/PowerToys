@@ -90,7 +90,7 @@ PowerToys.Awake.exe --pid 1234
 
 4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-5. **Clean Exit** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends.
+5. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
 
 ## Key Files
 

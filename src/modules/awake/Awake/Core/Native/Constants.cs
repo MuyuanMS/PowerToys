@@ -68,8 +68,12 @@ namespace Awake.Core.Native
         // What functions return in place of a handle when they fail
         internal const nint INVALID_HANDLE_VALUE = -1;
 
+        // Win32 error codes
+        internal const int ERROR_ALREADY_EXISTS = 183;
+
         // Wait results
         internal const uint WAIT_OBJECT_0 = 0;
+        internal const uint WAIT_ABANDONED = 0x00000080;
 
         // Notification Icons
         internal const int NIF_ICON = 0x00000002;
