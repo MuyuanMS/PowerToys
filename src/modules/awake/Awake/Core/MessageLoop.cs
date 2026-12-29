@@ -157,6 +157,9 @@ internal static unsafe class MessageLoop
                 TrayIcon.OnNotification(wParam, lParam);
                 return 0;
 
+            case WM_COMMAND when (uint)wParam == (uint)TrayCommands.TC_STATUS:
+                return PowerRequest.IsSet ? 1 : 0;
+
             case WM_COMMAND:
                 Manager.OnTrayCommand((TrayCommands)((uint)wParam & 0xFFFF), lParam);
                 return 0;

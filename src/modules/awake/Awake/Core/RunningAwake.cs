@@ -20,6 +20,8 @@ internal static unsafe class RunningAwake
 
     internal static bool Exists => Window != 0;
 
+    internal static bool IsKeepingComputerAwake => Send(WM_COMMAND, (nuint)TrayCommands.TC_STATUS, 0, out nint isAwake) && isAwake != 0;
+
     private static nint Window => Bridge.FindWindowW(Constants.TrayWindowId, null);
 
     /// <summary>
@@ -29,10 +31,10 @@ internal static unsafe class RunningAwake
     {
         if (keepDisplayOn is bool isOn)
         {
-            Send(WM_COMMAND, (nuint)(isOn ? TrayCommands.TC_DISPLAY_ON : TrayCommands.TC_DISPLAY_OFF), 0);
+            Send(WM_COMMAND, (nuint)(isOn ? TrayCommands.TC_DISPLAY_ON : TrayCommands.TC_DISPLAY_OFF), 0, out _);
         }
 
-        Send(WM_COMMAND, (nuint)mode, (nint)value);
+        Send(WM_COMMAND, (nuint)mode, (nint)value, out _);
     }
 
     /// <summary>
@@ -46,9 +48,9 @@ internal static unsafe class RunningAwake
         }
 
         char* text = stackalloc char[MaximumTextLength];
-        return Send(WM_GETTEXT, MaximumTextLength, (nint)text) ? new string(text) : null;
+        return Send(WM_GETTEXT, MaximumTextLength, (nint)text, out _) ? new string(text) : null;
     }
 
-    private static bool Send(uint message, nuint wParam, nint lParam) =>
-        Bridge.SendMessageTimeoutW(Window, message, wParam, lParam, SMTO_ABORTIFHUNG, TimeoutMilliseconds, out _) != 0;
+    private static bool Send(uint message, nuint wParam, nint lParam, out nint result) =>
+        Bridge.SendMessageTimeoutW(Window, message, wParam, lParam, SMTO_ABORTIFHUNG, TimeoutMilliseconds, out result) != 0;
 }
