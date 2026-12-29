@@ -261,6 +261,19 @@ namespace Awake.Core.Native
         [LibraryImport("shell32.dll")]
         internal static partial int Shell_NotifyIconGetRect(NotifyIconIdentifier* identifier, Rect* iconLocation);
 
+        // advapi32
+        [LibraryImport("advapi32.dll")]
+        internal static partial int RegOpenKeyExW(nint hKey, char* lpSubKey, uint ulOptions, uint samDesired, nint* phkResult);
+
+        [LibraryImport("advapi32.dll")]
+        internal static partial int RegQueryValueExW(nint hKey, char* lpValueName, uint* lpReserved, uint* lpType, byte* lpData, uint* lpcbData);
+
+        [LibraryImport("advapi32.dll")]
+        internal static partial int RegGetValueW(nint hKey, char* lpSubKey, char* lpValue, uint dwFlags, uint* pdwType, void* pvData, uint* pcbData);
+
+        [LibraryImport("advapi32.dll")]
+        internal static partial int RegCloseKey(nint hKey);
+
         // wtsapi32
         [LibraryImport("wtsapi32.dll")]
         internal static partial int WTSRegisterSessionNotification(nint hWnd, uint dwFlags);

@@ -11,7 +11,6 @@ using Awake.Core.Native;
 using Awake.Core.Settings;
 using Awake.Properties;
 using Microsoft.PowerToys.Telemetry;
-using Microsoft.Win32;
 
 namespace Awake.Core
 {
@@ -359,34 +358,6 @@ namespace Awake.Core
             }
 
             Environment.Exit(exitCode);
-        }
-
-        /// <summary>
-        /// Gets the operating system for logging purposes.
-        /// </summary>
-        /// <returns>Returns the string representing the current OS build.</returns>
-        internal static string GetOperatingSystemBuild()
-        {
-            try
-            {
-                RegistryKey? registryKey = Registry.LocalMachine.OpenSubKey(Constants.BuildRegistryLocation);
-
-                if (registryKey != null)
-                {
-                    string versionString = $"{registryKey.GetValue("ProductName")} {registryKey.GetValue("DisplayVersion")} {registryKey.GetValue("BuildLabEx")}";
-                    return versionString;
-                }
-                else
-                {
-                    Logger.LogError("Registry key acquisition for OS failed.");
-                    return string.Empty;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Could not get registry key for the build number. Error: {ex.Message}");
-                return string.Empty;
-            }
         }
 
         internal static string GetModeName(AwakeMode mode)

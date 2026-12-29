@@ -109,7 +109,7 @@ namespace Awake
             }
             else
             {
-                if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredAwakeEnabledValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
+                if (GroupPolicy.IsAwakeDisabled())
                 {
                     LogCLITelemetry(successful: false);
                     Exit("PowerToys.Awake tried to start with a group policy setting that disables the tool. Please contact your system administrator.", 1);
@@ -121,7 +121,7 @@ namespace Awake
                     Logger.LogInfo(FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion);
                     Logger.LogInfo($"Build: {Core.Constants.BuildId}");
                     Logger.LogInfo($"OS: {Environment.OSVersion}");
-                    Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
+                    Logger.LogInfo($"OS Build: {GetOperatingSystemBuild()}");
 
                     // To make it easier to diagnose future issues, let's get the
                     // system power capabilities and aggregate them in the log.
@@ -520,6 +520,39 @@ namespace Awake
 
             // Synchronize with the target process, and trigger Exit() when it finishes.
             WaitForBoundProcess();
+        }
+
+        /// <summary>
+        /// Gets the operating system for logging purposes.
+        /// </summary>
+        /// <returns>Returns the string representing the current OS build.</returns>
+        private static string GetOperatingSystemBuild()
+        {
+            return ReadBuildValue("ProductName") + " " + ReadBuildValue("DisplayVersion") + " " + ReadBuildValue("BuildLabEx");
+        }
+
+        private static string ReadBuildValue(string name)
+        {
+            const int Capacity = 256;
+            char* buffer = stackalloc char[Capacity];
+            uint size = Capacity * sizeof(char);
+
+            fixed (char* key = Core.Constants.BuildRegistryLocation, value = name)
+            {
+                if (Bridge.RegGetValueW(Core.Native.Constants.HKEY_LOCAL_MACHINE, key, value, Core.Native.Constants.RRF_RT_REG_SZ, null, buffer, &size) != Core.Native.Constants.ERROR_SUCCESS)
+                {
+                    return string.Empty;
+                }
+            }
+
+            // The size counts the terminating null character.
+            int length = (int)(size / sizeof(char));
+            while (length > 0 && buffer[length - 1] == '\0')
+            {
+                length--;
+            }
+
+            return new string(buffer, 0, length);
         }
 
         // The power capabilities of the system, as JSON.
