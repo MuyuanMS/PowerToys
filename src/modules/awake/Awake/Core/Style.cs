@@ -4,6 +4,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Globalization;
 
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -41,9 +42,12 @@ internal sealed unsafe class Style : IDisposable
         HighContrast contrast = new() { CbSize = (uint)sizeof(HighContrast) };
         Bridge.SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.CbSize, ref contrast, 0);
 
+        Bridge.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, out int hasAnimations, 0);
+
         Scale = scale;
         IsDark = Registry.GetValue(Colors, "AppsUseLightTheme", null) is 0;
         IsHighContrast = (contrast.DwFlags & HCF_HIGHCONTRASTON) != 0;
+        HasAnimations = hasAnimations != 0;
         Radius = 4 * scale;
         Line = Math.Max(1, (int)scale);
 
@@ -52,43 +56,71 @@ internal sealed unsafe class Style : IDisposable
 
         if (IsHighContrast)
         {
-            Background = GetSystemColor(COLOR_WINDOW);
-            Text = SecondaryText = Divider = GetSystemColor(COLOR_WINDOWTEXT);
+            Background = Fill = GetSystemColor(COLOR_WINDOW);
+            Text = SecondaryText = Stroke = Divider = GetSystemColor(COLOR_WINDOWTEXT);
             DisabledText = GetSystemColor(COLOR_GRAYTEXT);
-            Accent = SubtleFill = GetSystemColor(COLOR_HIGHLIGHT);
+            Accent = HoverFill = PressedFill = SubtleFill = GetSystemColor(COLOR_HIGHLIGHT);
             AccentText = GetSystemColor(COLOR_HIGHLIGHTTEXT);
         }
         else if (IsDark)
         {
             Background = IsTransparent ? 0xC4191919 : 0xFF1C1C1C;
+            Layer = 0x09FFFFFF;
             Divider = 0x15FFFFFF;
             Accent = GetAccent(1);
+            Sky = GetAccent(4);
+            Horizon = GetAccent(0);
             AccentText = 0xFF000000;
+            DisabledAccent = 0x28FFFFFF;
             Text = 0xFFFFFFFF;
             SecondaryText = 0xFFC5C5C5;
             DisabledText = 0xFF787878;
+            Fill = 0x0FFFFFFF;
+            HoverFill = 0x15FFFFFF;
+            PressedFill = 0x08FFFFFF;
             SubtleFill = 0x0FFFFFFF;
+            Stroke = 0x18FFFFFF;
         }
         else
         {
             Background = IsTransparent ? 0xCCF9F9F9 : 0xFFEEEEEE;
+            Layer = 0x40FFFFFF;
             Divider = 0x0F000000;
             Accent = GetAccent(4);
+            Sky = GetAccent(1);
+            Horizon = GetAccent(5);
             AccentText = 0xFFFFFFFF;
+            DisabledAccent = 0x37000000;
             Text = 0xFF1B1B1B;
             SecondaryText = 0xFF5F5F5F;
             DisabledText = 0xFF9F9F9F;
+            Fill = 0xB3FFFFFF;
+            HoverFill = 0x80F9F9F9;
+            PressedFill = 0x4DF9F9F9;
             SubtleFill = 0x0A000000;
+            Stroke = 0x19000000;
         }
 
         // Windows 11 has newer fonts.
         bool isNew = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+        string text = isNew ? "Segoe UI Variable Text" : "Segoe UI";
+        string display = isNew ? "Segoe UI Variable Display" : "Segoe UI";
         string icons = isNew ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
 
-        TextFont = CreateFont(isNew ? "Segoe UI Variable Text" : "Segoe UI", 14);
+        TimeFont = CreateFont(display, 56);
+        SignFont = CreateFont(display, 80);
+        StrongFont = CreateFont(text + " Semibold", 14);
+        TextFont = CreateFont(text, 14);
+        SmallFont = CreateFont(isNew ? "Segoe UI Variable Small" : "Segoe UI", 12);
         IconFont = CreateFont(icons, 16);
         SmallIconFont = CreateFont(icons, 12);
+        LargeIconFont = CreateFont(icons, 40);
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the user reads from right to left.
+    /// </summary>
+    internal static bool IsRightToLeft => CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
 
     /// <summary>
     /// Gets how much larger than usual the user wants text to be.
@@ -104,16 +136,23 @@ internal sealed unsafe class Style : IDisposable
     internal bool IsTransparent { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the user wants to see things move.
+    /// </summary>
+    internal bool HasAnimations { get; }
+
+    /// <summary>
     /// Gets how thick a line is.
     /// </summary>
     internal int Line { get; }
 
     /// <summary>
-    /// Gets how round the corners of a row are.
+    /// Gets how round the corners of buttons and rows are.
     /// </summary>
     internal float Radius { get; }
 
     internal uint Background { get; }
+
+    internal uint Layer { get; }
 
     internal uint Divider { get; }
 
@@ -121,19 +160,54 @@ internal sealed unsafe class Style : IDisposable
 
     internal uint AccentText { get; }
 
+    /// <summary>
+    /// Gets the accent color of the other theme. Text has a contrast to it.
+    /// </summary>
+    internal uint Sky { get; }
+
+    /// <summary>
+    /// Gets the color where the sky ends.
+    /// </summary>
+    internal uint Horizon { get; }
+
+    internal uint DisabledAccent { get; }
+
     internal uint Text { get; }
 
     internal uint SecondaryText { get; }
 
+    /// <summary>
+    /// Gets the color of less important text in the sky.
+    /// </summary>
+    internal uint TintedText => IsHighContrast ? Text : Canvas.Mix(Text, Sky, 0.3f);
+
     internal uint DisabledText { get; }
+
+    internal uint Fill { get; }
+
+    internal uint HoverFill { get; }
+
+    internal uint PressedFill { get; }
 
     internal uint SubtleFill { get; }
 
+    internal uint Stroke { get; }
+
+    internal nint TimeFont { get; }
+
+    internal nint SignFont { get; }
+
+    internal nint StrongFont { get; }
+
     internal nint TextFont { get; }
+
+    internal nint SmallFont { get; }
 
     internal nint IconFont { get; }
 
     internal nint SmallIconFont { get; }
+
+    internal nint LargeIconFont { get; }
 
     /// <summary>
     /// Gets what Windows needs to draw text with transparency.
@@ -144,7 +218,7 @@ internal sealed unsafe class Style : IDisposable
     {
         _ = Bridge.CloseThemeData(Theme);
 
-        foreach (nint font in (nint[])[TextFont, IconFont, SmallIconFont])
+        foreach (nint font in (nint[])[TimeFont, SignFont, StrongFont, TextFont, SmallFont, IconFont, SmallIconFont, LargeIconFont])
         {
             Bridge.DeleteObject(font);
         }
@@ -190,6 +264,8 @@ internal sealed unsafe class Style : IDisposable
     }
 
     internal int ToPixels(int size) => (int)MathF.Round(size * Scale);
+
+    internal Rect ToPixels(Rect area) => new(ToPixels(area.Left), ToPixels(area.Top), ToPixels(area.Right), ToPixels(area.Bottom));
 
     /// <summary>
     /// Gives the window round corners and lets the desktop shine through. Older versions of Windows go without.
