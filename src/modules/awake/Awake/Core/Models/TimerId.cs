@@ -15,10 +15,16 @@ namespace Awake.Core.Models
         /// <summary>The next update of the remaining time in the tray tooltip.</summary>
         Tooltip = 2,
 
-        /// <summary>The settings file has changed and is about to be read.</summary>
-        SettingsChange = 3,
+        /// <summary>Another attempt to read a settings file that is being written.</summary>
+        SettingsRetry = 3,
+
+        /// <summary>Another attempt to save the settings file.</summary>
+        SettingsSave = 4,
+
+        /// <summary>Another attempt to watch the settings folder.</summary>
+        SettingsWatch = 5,
 
         /// <summary>Another attempt to show the tray icon.</summary>
-        TrayIcon = 4,
+        TrayIcon = 6,
     }
 }

@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.IO;
 using System.Runtime.InteropServices;
 
 using Awake.Core.Native.Kernel32;
@@ -38,18 +37,32 @@ namespace Awake.Core.Native
         internal static partial int SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, int add);
 
         // kernel32: files
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        internal static extern IntPtr CreateFile(
-        [MarshalAs(UnmanagedType.LPWStr)] string filename,
-        [MarshalAs(UnmanagedType.U4)] uint access,
-        [MarshalAs(UnmanagedType.U4)] FileShare share,
-        IntPtr securityAttributes,
-        [MarshalAs(UnmanagedType.U4)] FileMode creationDisposition,
-        [MarshalAs(UnmanagedType.U4)] FileAttributes flagsAndAttributes,
-        IntPtr templateFile);
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint CreateFileW(char* lpFileName, uint dwDesiredAccess, uint dwShareMode, void* lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, nint hTemplateFile);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int ReadFile(nint hFile, byte* lpBuffer, uint nNumberOfBytesToRead, uint* lpNumberOfBytesRead, void* lpOverlapped);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int WriteFile(nint hFile, byte* lpBuffer, uint nNumberOfBytesToWrite, uint* lpNumberOfBytesWritten, void* lpOverlapped);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int GetFileInformationByHandle(nint hFile, uint* lpFileInformation);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int GetFileAttributesExW(char* lpFileName, int fInfoLevelId, uint* lpFileInformation);
 
         [LibraryImport("kernel32.dll")]
         internal static partial int CloseHandle(nint hObject);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint FindFirstChangeNotificationW(char* lpPathName, int bWatchSubtree, uint dwNotifyFilter);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int FindNextChangeNotification(nint hChangeHandle);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int FindCloseChangeNotification(nint hChangeHandle);
 
         // kernel32: power requests
         [LibraryImport("kernel32.dll")]

@@ -65,15 +65,38 @@ namespace Awake.Core.Native
         internal const uint GENERIC_READ = 0x80000000;
         internal const uint SYNCHRONIZE = 0x00100000;
 
-        // What functions return in place of a handle when they fail
+        // File sharing, creation and attributes
+        internal const uint FILE_SHARE_READ = 0x00000001;
+        internal const uint FILE_SHARE_WRITE = 0x00000002;
+        internal const uint FILE_SHARE_DELETE = 0x00000004;
+        internal const uint CREATE_ALWAYS = 2;
+        internal const uint OPEN_EXISTING = 3;
+        internal const uint OPEN_ALWAYS = 4;
+        internal const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
         internal const nint INVALID_HANDLE_VALUE = -1;
 
+        // Directory change notifications
+        internal const uint FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
+        internal const uint FILE_NOTIFY_CHANGE_SIZE = 0x00000008;
+        internal const uint FILE_NOTIFY_CHANGE_LAST_WRITE = 0x00000010;
+        internal const uint FILE_NOTIFY_CHANGE_CREATION = 0x00000040;
+
         // Win32 error codes
+        internal const int ERROR_SUCCESS = 0;
+        internal const int ERROR_FILE_NOT_FOUND = 2;
+        internal const int ERROR_PATH_NOT_FOUND = 3;
+        internal const int ERROR_ACCESS_DENIED = 5;
+        internal const int ERROR_INVALID_DATA = 13;
+        internal const int ERROR_WRITE_FAULT = 29;
+        internal const int ERROR_SHARING_VIOLATION = 32;
+        internal const int ERROR_LOCK_VIOLATION = 33;
         internal const int ERROR_ALREADY_EXISTS = 183;
+        internal const int ERROR_USER_MAPPED_FILE = 1224;
 
         // Wait results
         internal const uint WAIT_OBJECT_0 = 0;
         internal const uint WAIT_ABANDONED = 0x00000080;
+        internal const uint WAIT_TIMEOUT = 0x00000102;
 
         // Notification Icons
         internal const int NIF_ICON = 0x00000002;

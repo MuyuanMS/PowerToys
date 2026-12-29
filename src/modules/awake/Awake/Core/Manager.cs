@@ -10,9 +10,9 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using Awake.Core.Models;
 using Awake.Core.Native;
+using Awake.Core.Settings;
 using Awake.Properties;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -62,9 +62,12 @@ namespace Awake.Core
 
         internal static bool IsUsingPowerToysConfig { get; set; }
 
-        internal static SettingsUtils? ModuleSettings { get; set; } = SettingsUtils.Default;
-
         internal static AwakeMode CurrentOperatingMode { get; private set; }
+
+        /// <summary>
+        /// Gets a value indicating whether a timed keep-awake is under way.
+        /// </summary>
+        internal static bool IsTimedKeepAwakeRunning => CurrentOperatingMode == AwakeMode.TIMED && GetTimedRemainingMilliseconds() > 0;
 
         /// <summary>
         /// Gets a value indicating whether it makes a difference to what Awake asks of Windows
@@ -77,13 +80,17 @@ namespace Awake.Core
             _allowDisplayOffWhileLocked = value;
         }
 
-        internal static void AllocateConsole()
+        internal static unsafe void AllocateConsole()
         {
             Bridge.AllocConsole();
 
-            nint outputFilePointer = Bridge.CreateFile("CONOUT$", Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, FileShare.Write, IntPtr.Zero, FileMode.OpenOrCreate, 0, IntPtr.Zero);
+            nint output;
+            fixed (char* name = "CONOUT$")
+            {
+                output = Bridge.CreateFileW(name, Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, Native.Constants.FILE_SHARE_WRITE, null, Native.Constants.OPEN_ALWAYS, 0, 0);
+            }
 
-            Bridge.SetStdHandle(Native.Constants.STD_OUTPUT_HANDLE, outputFilePointer);
+            Bridge.SetStdHandle(Native.Constants.STD_OUTPUT_HANDLE, output);
 
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), Console.OutputEncoding) { AutoFlush = true });
         }
@@ -92,35 +99,9 @@ namespace Awake.Core
         {
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
 
-            CancelKeepAwake();
+            Logger.LogInfo("Indefinite keep-awake starting, invoked by " + callerName + "...");
 
-            if (IsUsingPowerToysConfig)
-            {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                    bool settingsChanged = currentSettings.Properties.Mode != AwakeMode.INDEFINITE ||
-                                          currentSettings.Properties.KeepDisplayOn != keepDisplayOn;
-
-                    if (settingsChanged)
-                    {
-                        currentSettings.Properties.Mode = AwakeMode.INDEFINITE;
-                        currentSettings.Properties.KeepDisplayOn = keepDisplayOn;
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-
-                        // We return here because when the settings are saved, they will be automatically
-                        // processed. That means that when they are processed, the indefinite keep-awake will kick-in properly
-                        // and we avoid double execution.
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to handle indefinite keep awake command invoked by {callerName}: {ex.Message}");
-                }
-            }
-
-            Logger.LogInfo($"Indefinite keep-awake starting, invoked by {callerName}...");
+            StopTimers();
 
             _isDisplayOn = keepDisplayOn;
             _processId = processId;
@@ -132,48 +113,23 @@ namespace Awake.Core
 
         internal static void SetExpirableKeepAwake(DateTimeOffset expireAt, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
         {
-            Logger.LogInfo($"Expirable keep-awake invoked by {callerName}. Expected expiration date/time: {expireAt} with display on setting set to {keepDisplayOn}.");
-            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeExpirableKeepAwakeEvent());
+            LogExpirableKeepAwakeRequest(expireAt, keepDisplayOn, callerName);
 
-            CancelKeepAwake();
+            StopTimers();
 
-            if (IsUsingPowerToysConfig)
+            Logger.LogInfo("Expirable keep-awake starting...");
+
+            if (expireAt.UtcTicks <= DateTime.UtcNow.Ticks)
             {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                    bool settingsChanged = currentSettings.Properties.Mode != AwakeMode.EXPIRABLE ||
-                                          currentSettings.Properties.ExpirationDateTime != expireAt ||
-                                          currentSettings.Properties.KeepDisplayOn != keepDisplayOn;
+                // Whatever kept the computer awake until now no longer does, and nothing takes
+                // its place.
+                PowerRequest.Set(PowerRequestTypes.None, string.Empty);
 
-                    if (settingsChanged)
-                    {
-                        currentSettings.Properties.Mode = AwakeMode.EXPIRABLE;
-                        currentSettings.Properties.KeepDisplayOn = keepDisplayOn;
-                        currentSettings.Properties.ExpirationDateTime = expireAt;
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-
-                        // We return here because when the settings are saved, they will be automatically
-                        // processed. That means that when they are processed, the expirable keep-awake will kick-in properly
-                        // and we avoid double execution.
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to handle indefinite keep awake command: {ex.Message}");
-                }
-            }
-
-            Logger.LogInfo($"Expirable keep-awake starting...");
-
-            if (expireAt <= DateTimeOffset.Now)
-            {
-                Logger.LogError($"The specified target date and time is not in the future. Current time: {DateTimeOffset.Now}, Target time: {expireAt}");
+                Logger.LogError("The specified target date and time is not in the future. Current time: " + DateTimeOffset.Now.ToString(CultureInfo.CurrentCulture) + ", Target time: " + expireAt.ToString(CultureInfo.CurrentCulture));
                 return;
             }
 
-            Logger.LogInfo($"Starting expirable log for {expireAt}");
+            Logger.LogInfo("Starting expirable log for " + expireAt.ToString(CultureInfo.CurrentCulture));
 
             _isDisplayOn = keepDisplayOn;
             _expireAt = expireAt;
@@ -186,42 +142,11 @@ namespace Awake.Core
 
         internal static void SetTimedKeepAwake(uint seconds, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
         {
-            Logger.LogInfo($"Timed keep-awake invoked by {callerName}. Expected runtime: {seconds} seconds with display on setting set to {keepDisplayOn}.");
-            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeTimedKeepAwakeEvent());
+            LogTimedKeepAwakeRequest(seconds, keepDisplayOn, callerName);
 
-            CancelKeepAwake();
+            StopTimers();
 
-            if (IsUsingPowerToysConfig)
-            {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                    TrayText.ToIntervalHoursAndMinutes(seconds, out uint totalHours, out uint remainingMinutes);
-
-                    bool settingsChanged = currentSettings.Properties.Mode != AwakeMode.TIMED ||
-                                          currentSettings.Properties.IntervalHours != totalHours ||
-                                          currentSettings.Properties.IntervalMinutes != remainingMinutes;
-
-                    if (settingsChanged)
-                    {
-                        currentSettings.Properties.Mode = AwakeMode.TIMED;
-                        currentSettings.Properties.IntervalHours = totalHours;
-                        currentSettings.Properties.IntervalMinutes = remainingMinutes;
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-
-                        // We return here because when the settings are saved, they will be automatically
-                        // processed. That means that when they are processed, the timed keep-awake will kick-in properly
-                        // and we avoid double execution.
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to handle timed keep awake command: {ex.Message}");
-                }
-            }
-
-            Logger.LogInfo($"Timed keep-awake starting...");
+            Logger.LogInfo("Timed keep-awake starting...");
 
             _isDisplayOn = keepDisplayOn;
             _timedDeadline = Environment.TickCount64 + (seconds * 1000L);
@@ -240,36 +165,11 @@ namespace Awake.Core
         /// <summary>
         /// Resets the computer to standard power settings.
         /// </summary>
-        /// <param name="updateSettings">In certain cases, such as exits, we want to make sure that settings are not reset for the passive mode but rather retained based on previous execution. Default is to save settings, but otherwise it can be overridden.</param>
-        internal static void SetPassiveKeepAwake(bool updateSettings = true, [CallerMemberName] string callerName = "")
+        internal static void SetPassiveKeepAwake([CallerMemberName] string callerName = "")
         {
-            Logger.LogInfo($"Operating in passive mode (computer's standard power plan). Invoked by {callerName}. No custom keep awake settings enabled.");
-            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeNoKeepAwakeEvent());
+            LogPassiveKeepAwakeRequest(callerName);
 
-            CancelKeepAwake();
-
-            if (IsUsingPowerToysConfig && updateSettings)
-            {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-
-                    if (currentSettings.Properties.Mode != AwakeMode.PASSIVE)
-                    {
-                        currentSettings.Properties.Mode = AwakeMode.PASSIVE;
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-
-                        // We return here because when the settings are saved, they will be automatically
-                        // processed. That means that when they are processed, the passive keep-awake will kick-in properly
-                        // and we avoid double execution.
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to reset Awake mode: {ex.Message}");
-                }
-            }
+            StopTimers();
 
             Logger.LogInfo("Passive keep-awake starting...");
 
@@ -280,61 +180,36 @@ namespace Awake.Core
         }
 
         /// <summary>
-        /// Sets the display settings.
+        /// Records that a timed keep-awake was asked for. Part of <see cref="SetTimedKeepAwake"/>;
+        /// on its own for a request that first has to be written to the settings file.
         /// </summary>
-        internal static void SetDisplay([CallerMemberName] string callerName = "")
+        internal static void LogTimedKeepAwakeRequest(uint seconds, bool keepDisplayOn, string callerName)
         {
-            Logger.LogInfo($"Setting display configuration from settings. Invoked by {callerName}.");
-            if (IsUsingPowerToysConfig)
-            {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                    currentSettings.Properties.KeepDisplayOn = !currentSettings.Properties.KeepDisplayOn;
-
-                    // For TIMED mode: update state directly without restarting timer
-                    if (CurrentOperatingMode == AwakeMode.TIMED && GetTimedRemainingMilliseconds() > 0)
-                    {
-                        // Update internal state
-                        _isDisplayOn = currentSettings.Properties.KeepDisplayOn;
-
-                        // Update the power request without canceling timer
-                        ApplyAwakeState();
-
-                        // Save settings - ProcessSettings will skip reinitialization
-                        // since we're already in TIMED mode
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-
-                        return;
-                    }
-
-                    ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to handle display setting command: {ex.Message}");
-                }
-            }
+            Logger.LogInfo("Timed keep-awake invoked by " + callerName + ". Expected runtime: " + seconds + " seconds with display on setting set to " + keepDisplayOn + ".");
+            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeTimedKeepAwakeEvent());
         }
 
-        internal static void ToggleAllowDisplayOffWhileLocked([CallerMemberName] string callerName = "")
+        /// <summary>
+        /// Records that the passive mode was asked for. Part of <see cref="SetPassiveKeepAwake"/>;
+        /// on its own for a request that first has to be written to the settings file.
+        /// </summary>
+        internal static void LogPassiveKeepAwakeRequest(string callerName)
         {
-            Logger.LogInfo($"Toggling lock display policy. Invoked by {callerName}.");
-            if (!IsUsingPowerToysConfig)
-            {
-                return;
-            }
+            Logger.LogInfo("Operating in passive mode (computer's standard power plan). Invoked by " + callerName + ". No custom keep awake settings enabled.");
+            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeNoKeepAwakeEvent());
+        }
 
-            try
-            {
-                AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                currentSettings.Properties.AllowDisplayOffWhileLocked = !currentSettings.Properties.AllowDisplayOffWhileLocked;
-                ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError($"Failed to toggle lock display policy: {ex.Message}");
-            }
+        /// <summary>
+        /// Changes whether the display is kept on without otherwise touching the keep-awake that
+        /// is under way: a timed keep-awake keeps counting down.
+        /// </summary>
+        internal static void UpdateDisplaySettings(bool keepDisplayOn, bool allowDisplayOffWhileLocked)
+        {
+            _isDisplayOn = keepDisplayOn;
+            _allowDisplayOffWhileLocked = allowDisplayOffWhileLocked;
+
+            ApplyAwakeState();
+            SetModeShellIcon();
         }
 
         /// <summary>
@@ -469,7 +344,7 @@ namespace Awake.Core
                     // session free.
                     Program.ReleaseInstanceMutex();
 
-                    SetPassiveKeepAwake(updateSettings: false);
+                    SetPassiveKeepAwake();
                     TrayHelper.Close();
                     TrayHelper.DisposeIcons();
                 }
@@ -523,6 +398,21 @@ namespace Awake.Core
                 { string.Format(CultureInfo.InvariantCulture, AwakeHours, 2), 7200 },
             };
             return optionsList;
+        }
+
+        /// <summary>
+        /// Returns the intervals the tray menu offers: the ones from the settings, or the default
+        /// ones when there are none.
+        /// </summary>
+        internal static Dictionary<string, uint> GetTrayOptions(AwakeProperties settings)
+        {
+            return settings.CustomTrayTimes.Count > 0 ? settings.CustomTrayTimes : GetDefaultTrayOptions();
+        }
+
+        private static void LogExpirableKeepAwakeRequest(DateTimeOffset expireAt, bool keepDisplayOn, string callerName)
+        {
+            Logger.LogInfo("Expirable keep-awake invoked by " + callerName + ". Expected expiration date/time: " + expireAt.ToString(CultureInfo.CurrentCulture) + " with display on setting set to " + keepDisplayOn + ".");
+            PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeExpirableKeepAwakeEvent());
         }
 
         private static string GetScreenStateString()
@@ -580,16 +470,6 @@ namespace Awake.Core
             return CurrentOperatingMode == AwakeMode.INDEFINITE && _processId != 0
                 ? reason + " (PID: " + _processId + ")"
                 : reason;
-        }
-
-        // Ends the keep-awake that is under way. What comes next starts from there, or is written
-        // to the settings file first and starts when that change is read.
-        private static void CancelKeepAwake()
-        {
-            Logger.LogInfo("Canceling existing timer and resetting state...");
-
-            StopTimers();
-            PowerRequest.Set(PowerRequestTypes.None, string.Empty);
         }
 
         private static void StopTimers()
@@ -673,7 +553,7 @@ namespace Awake.Core
             if (IsUsingPowerToysConfig)
             {
                 // If running under PowerToys settings, just revert to the default Passive state.
-                SetPassiveKeepAwake();
+                SettingsController.SetPassive();
             }
             else
             {
