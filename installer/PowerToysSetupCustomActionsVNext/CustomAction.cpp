@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "resource.h"
 #include "RcResource.h"
+#include "InstallFolderState.h"
 #include <ProjectTelemetry.h>
 #include <spdlog/sinks/base_sink.h>
 #include <filesystem>
@@ -1417,6 +1418,48 @@ UINT __stdcall TelemetryLogRepairFailCA(MSIHANDLE hInstall)
 LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     return WcaFinalize(er);
+}
+
+UINT __stdcall DetectInstallFolderStateCA(MSIHANDLE hInstall)
+{
+    HRESULT hr = WcaInitialize(hInstall, "DetectInstallFolderStateCA");
+    LPWSTR installFolder = nullptr;
+    LPWSTR expectedSddl = nullptr;
+    LPWSTR forcePermissions = nullptr;
+    InstallFolderState state = InstallFolderState::Unknown;
+    ExitOnFailure(hr, "Failed to initialize");
+
+    hr = WcaSetProperty(L"PowerToysApplyInstallFolderPolicy", L"");
+    ExitOnFailure(hr, "Failed to reset installation folder state.");
+
+    hr = WcaGetProperty(L"INSTALLFOLDER", &installFolder);
+    ExitOnFailure(hr, "Failed to get the resolved installation folder.");
+
+    hr = WcaGetProperty(L"PowerToysInstallFolderSddl", &expectedSddl);
+    ExitOnFailure(hr, "Failed to get installation folder settings.");
+
+    hr = WcaGetProperty(L"FORCEFOLDERPERMISSIONS", &forcePermissions);
+    ExitOnFailure(hr, "Failed to get the installation folder option.");
+
+    state = GetInstallFolderState(installFolder, expectedSddl);
+    if (ShouldApplyInstallFolderPolicy(state, wcscmp(forcePermissions, L"1") == 0))
+    {
+        hr = WcaSetProperty(L"PowerToysApplyInstallFolderPolicy", L"1");
+        ExitOnFailure(hr, "Failed to set installation folder state.");
+    }
+    else if (state == InstallFolderState::Different || state == InstallFolderState::Unknown)
+    {
+        PMSIHANDLE record = MsiCreateRecord(2);
+        MsiRecordSetInteger(record, 1, state == InstallFolderState::Different ? 25001 : 25002);
+        MsiRecordSetStringW(record, 2, installFolder);
+        MsiProcessMessage(hInstall, static_cast<INSTALLMESSAGE>(INSTALLMESSAGE_WARNING | MB_OK), record);
+    }
+
+LExit:
+    ReleaseStr(installFolder);
+    ReleaseStr(expectedSddl);
+    ReleaseStr(forcePermissions);
+    return WcaFinalize(SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE);
 }
 
 UINT __stdcall DetectPrevInstallPathCA(MSIHANDLE hInstall)

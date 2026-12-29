@@ -32,6 +32,10 @@
     <!--/InstallerMedia-->
 
     <Property Id="REINSTALLMODE" Value="amus" />
+    <?if $(var.PerUser) = "false" ?>
+    <Property Id="FORCEFOLDERPERMISSIONS" Value="0" Secure="yes" />
+    <Property Id="PowerToysInstallFolderSddl" Value="$(var.MachineInstallFolderSddl)" />
+    <?endif?>
     <Property Id="WINDOWSBUILDNUMBER" Secure="yes">
       <RegistrySearch Id="BuildNumberSearch" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
     </Property>
@@ -79,6 +83,10 @@
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
 
     <UI>
+      <?if $(var.PerUser) = "false" ?>
+      <Error Id="25001" Message="Permissions for the existing installation folder '[2]' will be left unchanged. To apply the PowerToys folder owner and permissions, use ForceFolderPermissions=1 when installing, upgrading, or running setup with /repair (MSI: FORCEFOLDERPERMISSIONS=1). This can affect other contents inheriting permissions from that folder." />
+      <Error Id="25002" Message="Setup could not inspect the owner and permissions for '[2]'. Folder permissions will be left unchanged. Installation will continue." />
+      <?endif?>
       <ui:WixUI Id="WixUI_InstallDir" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="99" />
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" />
@@ -110,6 +118,9 @@
     <SetProperty Id="InstallScope" Value="$(var.InstallScope)" Before="DetectPrevInstallPath" Sequence="execute"></SetProperty>
     <InstallExecuteSequence>
       <Custom Action="DetectPrevInstallPath" After="AppSearch" />
+      <?if $(var.PerUser) = "false" ?>
+      <Custom Action="DetectInstallFolderState" Before="InstallInitialize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <?endif?>
       <Custom Action="SetLaunchPowerToysParam" Before="LaunchPowerToys" />
       <Custom Action="SetInstallCmdPalPackageParam" Before="InstallCmdPalPackage" />
       <Custom Action="SetUninstallCommandNotFoundParam" Before="UninstallCommandNotFound" />
@@ -242,6 +253,9 @@
     <CustomAction Id="TelemetryLogRepairFail" Return="ignore" Impersonate="yes" DllEntry="TelemetryLogRepairFailCA" BinaryRef="PTCustomActions" />
 
     <CustomAction Id="DetectPrevInstallPath" Return="check" Impersonate="yes" DllEntry="DetectPrevInstallPathCA" BinaryRef="PTCustomActions" />
+    <?if $(var.PerUser) = "false" ?>
+    <CustomAction Id="DetectInstallFolderState" Return="check" Execute="immediate" DllEntry="DetectInstallFolderStateCA" BinaryRef="PTCustomActions" />
+    <?endif?>
 
     <CustomAction Id="ApplyModulesRegistryChangeSets" Return="check" Impersonate="yes" Execute="deferred" DllEntry="ApplyModulesRegistryChangeSetsCA" BinaryRef="PTCustomActions" />
 
