@@ -465,6 +465,10 @@ namespace Awake.Core
                 // Whatever goes wrong on the way out, Awake still exits.
                 try
                 {
+                    // First of all: an Awake that is started while this one leaves finds the
+                    // session free.
+                    Program.ReleaseInstanceMutex();
+
                     SetPassiveKeepAwake(updateSettings: false);
                     TrayHelper.Close();
                     TrayHelper.DisposeIcons();

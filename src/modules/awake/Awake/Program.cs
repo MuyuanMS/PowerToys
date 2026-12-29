@@ -40,12 +40,18 @@ namespace Awake
         // deal with the event.
         private const uint ConsoleExitTimeoutMilliseconds = 10_000;
 
+        // How long an Awake that starts waits for one that is there already to leave.
+        private const uint InstanceHandoverMilliseconds = 250;
+
         private static readonly JsonSerializerOptions _serializerOptions = new() { IncludeFields = true };
         private static readonly ETWTrace _etwTrace = new();
 
         private static FileSystemWatcher? _watcher;
         private static SettingsUtils? _settingsUtils;
-        private static EventWaitHandle? _exitEventHandle;
+
+        private static nint _instanceMutex;
+        private static bool _instanceMutexOwned;
+        private static nint _exitEvent;
 
         // The process Awake exits with, when it is bound to one.
         private static nint _boundProcess;
@@ -53,8 +59,6 @@ namespace Awake
         private static string? _boundBy;
 
         private static bool _startedFromPowerToys;
-
-        public static Mutex? LockMutex { get; set; }
 
         private static SystemPowerCapabilities _powerCapabilities;
 
@@ -86,9 +90,16 @@ namespace Awake
                 return parseResult.Invoke();
             }
 
-            _settingsUtils = SettingsUtils.Default;
+            bool instantiated = AcquireInstanceMutex();
+            if (instantiated)
+            {
+                // This is the Awake that runs. It listens for the request to exit before it does
+                // anything else, so that the time in which a request goes unheard is as short as
+                // starting a process allows.
+                ListenForExitRequest();
+            }
 
-            LockMutex = new Mutex(true, Core.Constants.AppName, out bool instantiated);
+            _settingsUtils = SettingsUtils.Default;
 
             try
             {
@@ -298,6 +309,19 @@ namespace Awake
         }
 
         /// <summary>
+        /// Lets the next Awake have the session. An Awake that exits does this before anything
+        /// else, see <see cref="AcquireInstanceMutex"/>.
+        /// </summary>
+        internal static void ReleaseInstanceMutex()
+        {
+            if (_instanceMutexOwned)
+            {
+                _instanceMutexOwned = false;
+                _ = Bridge.ReleaseMutex(_instanceMutex);
+            }
+        }
+
+        /// <summary>
         /// Handles the messages Awake posts to its own window.
         /// </summary>
         internal static void OnApplicationMessage(uint message, nuint wParam)
@@ -407,6 +431,74 @@ namespace Awake
             });
         }
 
+        // Only one Awake runs in a session: the one that owns the mutex, from here until it
+        // starts to exit.
+        private static bool AcquireInstanceMutex()
+        {
+            fixed (char* name = Core.Constants.AppName)
+            {
+                Marshal.SetLastSystemError(0);
+                _instanceMutex = Bridge.CreateMutexW(null, 1, name);
+                int error = Marshal.GetLastSystemError();
+
+                if (_instanceMutex == 0)
+                {
+                    return false;
+                }
+
+                if (error != Core.Native.Constants.ERROR_ALREADY_EXISTS)
+                {
+                    _instanceMutexOwned = true;
+                    return true;
+                }
+
+                // There is an Awake already. It may be on its way out: PowerToys turns Awake off
+                // and on again in one go, and the Awake it starts gets here in the time the one
+                // it told to leave needs to be gone. An Awake that leaves lets go of the mutex
+                // before it does anything else, so this wait is then over at once. An Awake that
+                // stays keeps the mutex, and this one gives up after a moment.
+                uint result = Bridge.WaitForSingleObject(_instanceMutex, InstanceHandoverMilliseconds);
+
+                _instanceMutexOwned = result is Core.Native.Constants.WAIT_OBJECT_0 or Core.Native.Constants.WAIT_ABANDONED;
+                return _instanceMutexOwned;
+            }
+        }
+
+        // From here on Awake hears the PowerToys runner ask it to exit. The request is acted on
+        // from the message loop, once Awake is up.
+        private static void ListenForExitRequest()
+        {
+            // The runner sets the event and resets it right away, and a signal that nobody
+            // waits for is lost. So the wait is made ready first, and takes the event the
+            // moment the event exists and others can find it by its name. Nothing is done
+            // between the two calls: what lies between them, about a microsecond, is all the
+            // time in which a request can still go unheard.
+            nint wait = NativeWait.Create(TrayHelper.ExitSignalMessage);
+
+            int error = 0;
+            fixed (char* name = PowerToys.Interop.Constants.AwakeExitEvent())
+            {
+                _exitEvent = Bridge.CreateEventW(null, 1, 0, name);
+                if (_exitEvent == 0)
+                {
+                    error = Marshal.GetLastSystemError();
+                }
+                else if (wait != 0)
+                {
+                    NativeWait.Rearm(wait, _exitEvent);
+                }
+            }
+
+            if (_exitEvent == 0)
+            {
+                Logger.LogError("Could not create the exit event. Error code: " + error);
+            }
+            else if (wait == 0)
+            {
+                Logger.LogError("Could not wait for the exit event.");
+            }
+        }
+
         private static void HandleCommandLineArguments(bool usePtConfig, bool displayOn, uint timeLimit, int pid, string expireAt, bool useParentPid)
         {
             if (pid == 0 && !useParentPid)
@@ -427,12 +519,6 @@ namespace Awake
             Logger.LogInfo($"The value for --pid is: {pid}");
             Logger.LogInfo($"The value for --expire-at is: {expireAt}");
             Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
-
-            _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, PowerToys.Interop.Constants.AwakeExitEvent());
-            if (NativeWait.Register(_exitEventHandle.SafeWaitHandle.DangerousGetHandle(), TrayHelper.ExitSignalMessage) == 0)
-            {
-                Logger.LogError("Could not wait for the exit event.");
-            }
 
             if (usePtConfig)
             {

@@ -63,6 +63,12 @@ namespace Awake.Core.Native
 
         // kernel32: processes, libraries and synchronization
         [LibraryImport("kernel32.dll")]
+        internal static partial nint CreateMutexW(void* lpMutexAttributes, int bInitialOwner, char* lpName);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial nint CreateEventW(void* lpEventAttributes, int bManualReset, int bInitialState, char* lpName);
+
+        [LibraryImport("kernel32.dll")]
         internal static partial nint OpenProcess(uint dwDesiredAccess, int bInheritHandle, uint dwProcessId);
 
         [LibraryImport("kernel32.dll")]
@@ -76,6 +82,9 @@ namespace Awake.Core.Native
 
         [LibraryImport("kernel32.dll")]
         internal static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+        [LibraryImport("kernel32.dll")]
+        internal static partial int ReleaseMutex(nint hMutex);
 
         [LibraryImport("kernel32.dll")]
         internal static partial void Sleep(uint dwMilliseconds);

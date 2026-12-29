@@ -125,6 +125,8 @@ namespace Awake.Core
             }
 
             Logger.LogInfo("Created HWND for the window: " + _window);
+
+            NativeWait.Initialize(_window, _messageKey);
             return true;
         }
 
