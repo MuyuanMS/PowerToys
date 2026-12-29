@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
@@ -48,14 +49,22 @@ namespace Awake.Core
         private const uint TrayIconId = 1000;
         private const uint TrayCallbackMessage = Native.Constants.WM_USER;
 
+        // What a WM_SETTINGCHANGE message names when the colors of Windows changed.
+        private const string ColorSettingName = "ImmersiveColorSet";
+
+        // The name tray commands are logged under, as it always has been.
+        private const string TrayCommandCallerName = "WndProc";
+
         // Showing the icon can fail while Explorer is starting or restarting. It is tried again
         // after 500 ms, then 1000 ms, then every 2000 ms.
         private const int MaximumAddAttempts = 10;
         private const int AddRetryBaseMilliseconds = 500;
         private const int AddRetryMaximumMilliseconds = 2000;
 
-        // The name tray commands are logged under, as it always has been.
-        private const string TrayCommandCallerName = "WndProc";
+        // The flyout of the hidden icons slides into place when it opens, for a quarter of a
+        // second, and Explorer reports its icons where they are on the way. Two answers this
+        // far apart that say the same are where the icon stays.
+        private const long IconSettleMilliseconds = 100;
 
         private static nint _window;
         private static uint _taskbarCreatedMessage;
@@ -76,11 +85,30 @@ namespace Awake.Core
         private static uint _iconDpi;
         private static uint _iconsUnavailable;
 
-        private static bool _sessionTracked;
-
         private static bool _menuOpen;
 
-        private static IntPtr TrayMenu { get; set; }
+        // The menu and the settings it shows. It is kept for as long as it shows them as they
+        // are: see EnsureMenu.
+        private static nint _menu;
+        private static AwakeSettings? _menuSettings;
+        private static AwakeMode _menuMode;
+        private static bool _menuKeepDisplayOn;
+        private static bool _menuAllowDisplayOff;
+
+        // Whether what only the first menu of a process waits for has been done ahead of it.
+        private static bool _firstMenuPrepared;
+
+        // Where Explorer last said the icon is while it is among the hidden icons, when it was
+        // asked, and whether the answer has held.
+        private static Rect _hiddenIconArea;
+        private static long _iconSoughtAt;
+        private static bool _hiddenIconSteady;
+
+        // Whether the menu has been told that it may be dark, and whether the colors of Windows
+        // have changed since it was last shown.
+        private static bool _menuThemeSet;
+        private static bool _menuThemeStale;
+        private static bool _sessionTracked;
 
         /// <summary>
         /// Creates the hidden window that receives Awake's messages.
@@ -300,14 +328,25 @@ namespace Awake.Core
                 case Native.Constants.WM_DISPLAYCHANGE:
                     // The resolution or the scaling of a display changed, or the displays were
                     // arranged differently.
+                    _hiddenIconSteady = false;
                     RefreshIconSize();
                     break;
 
                 case Native.Constants.WM_SETTINGCHANGE:
+                    // Whatever changed, the icon may no longer be where it was.
+                    _hiddenIconSteady = false;
+
                     if ((uint)wParam == Native.Constants.SPI_SETWORKAREA)
                     {
                         // The taskbar changed its size or went to another display.
                         RefreshIconSize();
+                    }
+                    else if (MenuTheme.IsActive && lParam != 0 &&
+                             MemoryMarshal.CreateReadOnlySpanFromNullTerminated((char*)lParam).SequenceEqual(ColorSettingName))
+                    {
+                        // Windows went from light to dark or back. The menu follows the next
+                        // time it is shown.
+                        _menuThemeStale = true;
                     }
 
                     break;
@@ -375,6 +414,8 @@ namespace Awake.Core
                     {
                         Logger.LogInfo("Taskbar re-created");
 
+                        _hiddenIconSteady = false;
+
                         // The new taskbar may be on a display with another scaling.
                         if (GetTrayDpi() != _iconDpi)
                         {
@@ -436,6 +477,7 @@ namespace Awake.Core
             {
                 case Native.Constants.WM_MOUSEMOVE:
                     Manager.OnTrayHover();
+                    PrepareForClick(hWnd, wParam, lParam);
                     break;
 
                 case Native.Constants.NIN_POPUPOPEN:
@@ -459,7 +501,43 @@ namespace Awake.Core
             }
         }
 
-        // A command chosen in the tray menu.
+        // A command chosen in the tray menu. Awake reads the settings again when a command comes
+        // in, and they may no longer be what the menu showed when it opened. A click means what
+        // the menu said: the entry that showed a setting as on turns it off, and an interval
+        // lasts as long as its entry said.
+        private static void OnMenuCommand(uint command)
+        {
+            switch ((TrayCommands)command)
+            {
+                case TrayCommands.TC_DISPLAY_SETTING:
+                    SettingsController.ToggleDisplay(_menuKeepDisplayOn, TrayCommandCallerName);
+                    break;
+
+                case TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
+                    SettingsController.ToggleAllowDisplayOffWhileLocked(_menuAllowDisplayOff, TrayCommandCallerName);
+                    break;
+
+                default:
+                    if (command < (uint)TrayCommands.TC_TIME || !Manager.IsUsingPowerToysConfig)
+                    {
+                        OnCommand(command);
+                        break;
+                    }
+
+                    // The intervals are numbered from TC_TIME on, in the order of the menu.
+                    Dictionary<string, uint> shown = Manager.GetTrayOptions(_menuSettings!.Properties);
+                    int index = (int)(command - (uint)TrayCommands.TC_TIME);
+
+                    if (index < shown.Count)
+                    {
+                        SettingsController.SetTimed(shown.Values.ElementAt(index), TrayCommandCallerName);
+                    }
+
+                    break;
+            }
+        }
+
+        // A command that reaches the window as a message, from the menu or from another program.
         private static void OnCommand(uint command)
         {
             switch ((TrayCommands)command)
@@ -469,11 +547,11 @@ namespace Awake.Core
                     break;
 
                 case TrayCommands.TC_DISPLAY_SETTING:
-                    SettingsController.ToggleDisplay(TrayCommandCallerName);
+                    SettingsController.ToggleDisplay(null, TrayCommandCallerName);
                     break;
 
                 case TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED:
-                    SettingsController.ToggleAllowDisplayOffWhileLocked(TrayCommandCallerName);
+                    SettingsController.ToggleAllowDisplayOffWhileLocked(null, TrayCommandCallerName);
                     break;
 
                 case TrayCommands.TC_MODE_INDEFINITE:
@@ -516,50 +594,88 @@ namespace Awake.Core
                 return;
             }
 
+            // Taken before anything else is done: the second report of a click can arrive while
+            // the first is still being acted on, and it must find the menu spoken for.
             _menuOpen = true;
 
+            uint command;
             try
             {
-                TrackContextMenu(hWnd, GetPosition(wParam, lParam));
+                command = TrackContextMenu(hWnd, wParam, lParam);
             }
             finally
             {
                 _menuOpen = false;
             }
+
+            if (command != 0)
+            {
+                OnMenuCommand(command);
+            }
         }
 
-        private static void TrackContextMenu(nint hWnd, Point position)
+        // Shows the menu and returns the command that was chosen in it, or zero.
+        private static uint TrackContextMenu(nint hWnd, nuint wParam, nint lParam)
         {
-            if (Manager.IsUsingPowerToysConfig && SettingsController.EnsureCurrent())
-            {
-                SetTray(SettingsController.Current!, Program.StartedFromPowerToys);
-            }
-
-            if (TrayMenu == IntPtr.Zero)
+            if (!Manager.IsUsingPowerToysConfig || !SettingsController.EnsureCurrent())
             {
                 Logger.LogError("Tried to create a context menu while the TrayMenu object is a null pointer. Normal when used in standalone mode.");
-                return;
+                return 0;
             }
 
-            Bridge.SetForegroundWindow(hWnd);
-
-            // Set menu information
-            MenuInfo menuInfo = new()
+            // Whatever follows up to the menu was done when the pointer came to the icon, as
+            // far as it can be done ahead: see PrepareForClick. What remains is to see that it
+            // still holds.
+            nint menu = EnsureMenu(SettingsController.Current!);
+            if (menu == 0)
             {
-                CbSize = (uint)Marshal.SizeOf<MenuInfo>(),
-                FMask = Native.Constants.MIM_STYLE,
-                DwStyle = Native.Constants.MNS_AUTO_DISMISS,
-            };
-            Bridge.SetMenuInfo(TrayMenu, ref menuInfo);
+                return 0;
+            }
 
-            // Display the context menu where the icon was clicked
-            Bridge.TrackPopupMenuEx(
-                  TrayMenu,
-                  Native.Constants.TPM_LEFT_ALIGN | Native.Constants.TPM_BOTTOMALIGN | Native.Constants.TPM_LEFT_BUTTON,
-                  position.X,
-                  position.Y,
-                  hWnd,
-                  IntPtr.Zero);
+            UpdateMenuTheme();
+
+            Point position = GetPosition(wParam, lParam);
+
+            // The menu opens next to the icon it belongs to, not on top of it.
+            TrackPopupMenuParameters parameters = default;
+            parameters.CbSize = (uint)sizeof(TrackPopupMenuParameters);
+
+            bool iconLocated = LocateIcon(hWnd, position, &parameters.Exclude);
+
+            // Menus open to the right of where they are asked for, or to the left for people who
+            // have chosen that. Either mouse button picks an entry.
+            uint flags = Native.Constants.TPM_BOTTOMALIGN | Native.Constants.TPM_VERTICAL | Native.Constants.TPM_RIGHTBUTTON | Native.Constants.TPM_RETURNCMD;
+            flags |= Bridge.GetSystemMetrics(Native.Constants.SM_MENUDROPALIGNMENT) != 0 ? Native.Constants.TPM_RIGHTALIGN : Native.Constants.TPM_LEFTALIGN;
+
+            // A menu only goes away at a click elsewhere when its window is the foreground window.
+            _ = Bridge.SetForegroundWindow(hWnd);
+
+            // Display the context menu. This returns when the menu has closed, with the command
+            // that was chosen or zero.
+            uint command = (uint)Bridge.TrackPopupMenuEx(menu, flags, position.X, position.Y, hWnd, iconLocated ? &parameters : null);
+
+            // A key that closed the menu is still down, as far as this thread has heard.
+            bool closedWithKeyboard = IsKeyDown();
+
+            // Lets the menu go away for good when it was dismissed by a click elsewhere.
+            _ = Bridge.PostMessageW(hWnd, Native.Constants.WM_NULL, 0, 0);
+
+            // Somebody who works with the keyboard goes on where they were, on the icon in the
+            // notification area: whoever closed the menu with a key, be it Escape or Enter on
+            // one of the entries. Awake's window, which nobody can see, would keep the keyboard
+            // otherwise. Nothing is done for the mouse, where it would only keep a taskbar that
+            // hides itself from doing so, and nothing when a click elsewhere closed the menu:
+            // that made another window the one that is worked in.
+            if (closedWithKeyboard && Bridge.GetForegroundWindow() == hWnd)
+            {
+                NotifyIconData data = default;
+                data.CbSize = (uint)sizeof(NotifyIconData);
+                data.HWnd = hWnd;
+                data.UId = TrayIconId;
+                _ = Bridge.Shell_NotifyIconW(Native.Constants.NIM_SETFOCUS, &data);
+            }
+
+            return command;
         }
 
         // Where the click was, or where the icon is when the keyboard was used. A message in the
@@ -580,92 +696,319 @@ namespace Awake.Core
             return position;
         }
 
-        private static void SetTray(AwakeSettings settings, bool startedFromPowerToys)
+        // The pointer is on the icon, so a click may follow. What the menu would have to wait
+        // for when the click comes is done now, while nobody waits for anything: the menu is put
+        // together, it is told whether to be dark, and the icon is found. The first time, what
+        // only the first menu of a process waits for is done as well.
+        private static void PrepareForClick(nint hWnd, nuint wParam, nint lParam)
         {
-            SetTray(
-                settings.Properties.KeepDisplayOn,
-                settings.Properties.AllowDisplayOffWhileLocked,
-                settings.Properties.Mode,
-                Manager.GetTrayOptions(settings.Properties),
-                startedFromPowerToys);
-        }
-
-        private static void SetTray(bool keepDisplayOn, bool allowDisplayOffWhileLocked, AwakeMode mode, Dictionary<string, uint> trayTimeShortcuts, bool startedFromPowerToys)
-        {
-            ClearExistingTrayMenu();
-            CreateNewTrayMenu(startedFromPowerToys, keepDisplayOn, allowDisplayOffWhileLocked, mode);
-
-            InsertAwakeModeMenuItems(mode);
-
-            CreateAwakeTimeSubMenu(trayTimeShortcuts, mode == AwakeMode.TIMED);
-        }
-
-        private static void ClearExistingTrayMenu()
-        {
-            if (TrayMenu != IntPtr.Zero && !Bridge.DestroyMenu(TrayMenu))
+            if (_menuOpen || !Manager.IsUsingPowerToysConfig || !SettingsController.EnsureCurrent())
             {
-                int errorCode = Marshal.GetLastWin32Error();
-                Logger.LogError($"Failed to destroy menu: {errorCode}");
+                // The menu is there already, or there is none to show.
+                return;
             }
-        }
 
-        private static void CreateNewTrayMenu(bool startedFromPowerToys, bool keepDisplayOn, bool allowDisplayOffWhileLocked, AwakeMode mode)
-        {
-            TrayMenu = Bridge.CreatePopupMenu();
+            nint menu = EnsureMenu(SettingsController.Current!);
+            UpdateMenuTheme();
 
-            if (TrayMenu == IntPtr.Zero)
+            if (!_firstMenuPrepared && menu != 0)
+            {
+                _firstMenuPrepared = true;
+                RehearseMenuText(menu);
+            }
+
+            // Where the icon is. Nothing is asked while the answer holds, and nothing more than
+            // once in a while.
+            Point position = GetPosition(wParam, lParam);
+
+            if ((_hiddenIconSteady && Contains(_hiddenIconArea, position)) ||
+                Environment.TickCount64 - _iconSoughtAt < IconSettleMilliseconds)
             {
                 return;
             }
 
+            Rect area;
+            _ = LocateIcon(hWnd, position, &area);
+        }
+
+        // Returns the menu for these settings. A click finds it ready: it was put together when
+        // the pointer came to the icon, or for an earlier click, and what it shows has not
+        // changed since. Of what it shows, the mode and the two settings below it change while
+        // Awake runs, and are compared. The intervals are those of the settings as they were
+        // read, which stay as they are; a file that is read again gives other settings.
+        private static nint EnsureMenu(AwakeSettings settings)
+        {
+            if (_menu != 0 &&
+                ReferenceEquals(_menuSettings, settings) &&
+                _menuMode == settings.Properties.Mode &&
+                _menuKeepDisplayOn == settings.Properties.KeepDisplayOn &&
+                _menuAllowDisplayOff == settings.Properties.AllowDisplayOffWhileLocked)
+            {
+                return _menu;
+            }
+
+            if (_menu != 0)
+            {
+                _ = Bridge.DestroyMenu(_menu);
+            }
+
+            // What the menu shows is also what its entries act on: see OnMenuCommand. Nothing
+            // here changes while a menu is open.
+            _menu = CreateTrayMenu(settings.Properties, Program.StartedFromPowerToys);
+            _menuSettings = settings;
+            _menuMode = settings.Properties.Mode;
+            _menuKeepDisplayOn = settings.Properties.KeepDisplayOn;
+            _menuAllowDisplayOff = settings.Properties.AllowDisplayOffWhileLocked;
+
+            return _menu;
+        }
+
+        // The first menu of a process takes longer than the ones after it: six milliseconds
+        // more, where a menu takes eight, on the machine this was measured on. They go into the
+        // first text the process draws, for which Windows loads what it shapes text with and
+        // sets up the font. Drawing the entries of the menu once, in the font of the menus and
+        // where nobody sees them, has that done before the click.
+        private static void RehearseMenuText(nint menu)
+        {
+            const int Width = 512;
+            const int Height = 64;
+            const int MaximumLength = 128;
+
+            NonClientMetrics metrics = default;
+            metrics.CbSize = (uint)sizeof(NonClientMetrics);
+
+            // The font of the menus on the display with the notification area, where the menu opens.
+            nint font = Bridge.SystemParametersInfoForDpi(Native.Constants.SPI_GETNONCLIENTMETRICS, metrics.CbSize, &metrics, 0, GetTrayDpi()) != 0
+                ? Bridge.CreateFontIndirectW(&metrics.LfMenuFont)
+                : 0;
+
+            nint screen = Bridge.GetDC(0);
+            nint canvas = Bridge.CreateCompatibleDC(screen);
+            nint bitmap = Bridge.CreateCompatibleBitmap(screen, Width, Height);
+            _ = Bridge.ReleaseDC(0, screen);
+
+            if (font != 0 && canvas != 0 && bitmap != 0)
+            {
+                nint bitmapBefore = Bridge.SelectObject(canvas, bitmap);
+                nint fontBefore = Bridge.SelectObject(canvas, font);
+
+                char* text = stackalloc char[MaximumLength];
+                int count = Bridge.GetMenuItemCount(menu);
+
+                for (int i = 0; i < count; i++)
+                {
+                    int length = Bridge.GetMenuStringW(menu, (uint)i, text, MaximumLength, Native.Constants.MF_BYPOSITION);
+                    if (length > 0)
+                    {
+                        Rect area = default;
+                        area.Right = Width;
+                        area.Bottom = Height;
+                        _ = Bridge.DrawTextW(canvas, text, length, &area, Native.Constants.DT_SINGLELINE);
+                    }
+                }
+
+                _ = Bridge.SelectObject(canvas, fontBefore);
+                _ = Bridge.SelectObject(canvas, bitmapBefore);
+            }
+
+            if (font != 0)
+            {
+                _ = Bridge.DeleteObject(font);
+            }
+
+            if (bitmap != 0)
+            {
+                _ = Bridge.DeleteObject(bitmap);
+            }
+
+            if (canvas != 0)
+            {
+                _ = Bridge.DeleteDC(canvas);
+            }
+        }
+
+        // Tells what the menu is to stay clear of: the taskbar for an icon on the taskbar, the
+        // icon for one among the hidden icons.
+        private static bool LocateIcon(nint hWnd, Point position, Rect* area)
+        {
+            long now = Environment.TickCount64;
+
+            // Where the taskbar is costs nothing to find out.
+            if (IsOnTaskbar(position, area))
+            {
+                _iconSoughtAt = now;
+                return true;
+            }
+
+            // An icon among the hidden ones sits in a window of Explorer's, and where it sits
+            // there only Explorer knows. Asking takes the better part of a millisecond. So the
+            // answer is kept, and it is good for as long as the icon is clicked where the answer
+            // says it is.
+            if (_hiddenIconSteady && Contains(_hiddenIconArea, position))
+            {
+                *area = _hiddenIconArea;
+                return true;
+            }
+
+            NotifyIconIdentifier identifier = default;
+            identifier.CbSize = (uint)sizeof(NotifyIconIdentifier);
+            identifier.HWnd = hWnd;
+            identifier.UId = TrayIconId;
+
+            bool located = Bridge.Shell_NotifyIconGetRect(&identifier, area) == 0;
+
+            // An answer counts as the place where the icon stays once a later answer says the
+            // same: see IconSettleMilliseconds.
+            _hiddenIconSteady = located &&
+                                Contains(*area, position) &&
+                                now - _iconSoughtAt >= IconSettleMilliseconds &&
+                                area->Left == _hiddenIconArea.Left && area->Top == _hiddenIconArea.Top &&
+                                area->Right == _hiddenIconArea.Right && area->Bottom == _hiddenIconArea.Bottom;
+
+            _hiddenIconArea = located ? *area : default;
+            _iconSoughtAt = now;
+
+            return located;
+        }
+
+        private static bool Contains(in Rect area, Point place)
+        {
+            return place.X >= area.Left && place.X < area.Right &&
+                   place.Y >= area.Top && place.Y < area.Bottom;
+        }
+
+        // Tells whether a place on the screen is on the taskbar, and where the taskbar is.
+        private static bool IsOnTaskbar(Point place, Rect* taskbarArea)
+        {
+            nint taskbar = FindTaskbar();
+
+            return taskbar != 0 &&
+                   Bridge.GetWindowRect(taskbar, taskbarArea) != 0 &&
+                   Contains(*taskbarArea, place);
+        }
+
+        // The taskbar that has the notification area.
+        private static nint FindTaskbar()
+        {
+            fixed (char* className = "Shell_TrayWnd")
+            {
+                return Bridge.FindWindowW(className, null);
+            }
+        }
+
+        // Whether a key of the keyboard is down, going by the input this thread has taken so far.
+        private static bool IsKeyDown()
+        {
+            const int KeyCount = 256;
+            byte* keys = stackalloc byte[KeyCount];
+
+            if (Bridge.GetKeyboardState(keys) != 0)
+            {
+                for (int key = Native.Constants.VK_BACK; key < KeyCount; key++)
+                {
+                    if ((keys[key] & 0x80) != 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Lets the menu be dark when Windows is, from the first time it is shown. When Windows has
+        // changed between light and dark since the menu was last shown, the menu looks again.
+        private static void UpdateMenuTheme()
+        {
+            if (!_menuThemeSet)
+            {
+                _menuThemeSet = true;
+                MenuTheme.AllowDark();
+            }
+            else if (_menuThemeStale)
+            {
+                _menuThemeStale = false;
+                MenuTheme.Refresh();
+            }
+        }
+
+        // Puts the tray menu together. That happens when the pointer comes to the icon, or at
+        // the latest when the menu is asked for: Awake spends nothing on a menu nobody goes near.
+        private static nint CreateTrayMenu(AwakeProperties settings, bool startedFromPowerToys)
+        {
+            nint menu = Bridge.CreatePopupMenu();
+            if (menu == 0)
+            {
+                return 0;
+            }
+
+            // The menu closes by itself some time after the pointer has left it.
+            MenuInfo menuInfo = default;
+            menuInfo.CbSize = (uint)sizeof(MenuInfo);
+            menuInfo.FMask = Native.Constants.MIM_STYLE;
+            menuInfo.DwStyle = Native.Constants.MNS_AUTO_DISMISS;
+            _ = Bridge.SetMenuInfo(menu, &menuInfo);
+
+            AwakeMode mode = settings.Mode;
+
+            nint intervals = Bridge.CreatePopupMenu();
+            uint command = (uint)TrayCommands.TC_TIME;
+            foreach (string name in Manager.GetTrayOptions(settings).Keys)
+            {
+                AppendMenuItem(intervals, command++, name);
+            }
+
+            // Awake is in one mode at a time. The one it is in is marked the way one choice out
+            // of several is marked; the two settings below the line are each on or off.
+            AppendMenuItem(menu, 0, Resources.AWAKE_KEEP_ON_INTERVAL, Native.Constants.MFT_RADIOCHECK, mode == AwakeMode.TIMED, submenu: intervals);
+            AppendMenuItem(menu, (uint)TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, Native.Constants.MFT_RADIOCHECK, mode == AwakeMode.EXPIRABLE, disabled: true);
+            AppendMenuItem(menu, (uint)TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, Native.Constants.MFT_RADIOCHECK, mode == AwakeMode.INDEFINITE);
+            AppendMenuItem(menu, (uint)TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, Native.Constants.MFT_RADIOCHECK, mode == AwakeMode.PASSIVE);
+
+            AppendMenuSeparator(menu);
+
+            AppendMenuItem(menu, (uint)TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, isChecked: settings.KeepDisplayOn, disabled: mode == AwakeMode.PASSIVE);
+            AppendMenuItem(menu, (uint)TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, isChecked: settings.AllowDisplayOffWhileLocked, disabled: mode == AwakeMode.PASSIVE || !settings.KeepDisplayOn);
+
             if (!startedFromPowerToys)
             {
-                InsertMenuItem(0, TrayCommands.TC_EXIT, Resources.AWAKE_EXIT);
+                AppendMenuSeparator(menu);
+                AppendMenuItem(menu, (uint)TrayCommands.TC_EXIT, Resources.AWAKE_EXIT);
             }
 
-            InsertMenuItem(0, TrayCommands.TC_DISPLAY_SETTING, Resources.AWAKE_KEEP_SCREEN_ON, keepDisplayOn, mode == AwakeMode.PASSIVE);
-            InsertMenuItem(1, TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED, Resources.AWAKE_ALLOW_DISPLAY_OFF_LOCKED, allowDisplayOffWhileLocked, mode == AwakeMode.PASSIVE || !keepDisplayOn);
+            return menu;
+        }
 
-            if (!startedFromPowerToys)
+        private static void AppendMenuItem(nint menu, uint command, string text, uint type = Native.Constants.MFT_STRING, bool isChecked = false, bool disabled = false, nint submenu = 0)
+        {
+            MenuItemInfo item = default;
+            item.CbSize = (uint)sizeof(MenuItemInfo);
+            item.FMask = Native.Constants.MIIM_FTYPE | Native.Constants.MIIM_STATE | Native.Constants.MIIM_ID | Native.Constants.MIIM_STRING;
+            item.FType = type;
+            item.FState = (isChecked ? Native.Constants.MFS_CHECKED : 0) | (disabled ? Native.Constants.MFS_DISABLED : 0);
+            item.WID = command;
+
+            if (submenu != 0)
             {
-                InsertSeparator(2);
+                item.FMask |= Native.Constants.MIIM_SUBMENU;
+                item.HSubMenu = submenu;
             }
-        }
 
-        private static void InsertMenuItem(int position, TrayCommands command, string text, bool checkedState = false, bool disabled = false)
-        {
-            uint state = Native.Constants.MF_BYPOSITION | Native.Constants.MF_STRING;
-            state |= checkedState ? Native.Constants.MF_CHECKED : Native.Constants.MF_UNCHECKED;
-            state |= disabled ? Native.Constants.MF_DISABLED : Native.Constants.MF_ENABLED;
-
-            Bridge.InsertMenu(TrayMenu, (uint)position, state, (uint)command, text);
-        }
-
-        private static void InsertSeparator(int position)
-        {
-            Bridge.InsertMenu(TrayMenu, (uint)position, Native.Constants.MF_BYPOSITION | Native.Constants.MF_SEPARATOR, 0, string.Empty);
-        }
-
-        private static void CreateAwakeTimeSubMenu(Dictionary<string, uint> trayTimeShortcuts, bool isChecked = false)
-        {
-            nint awakeTimeMenu = Bridge.CreatePopupMenu();
-            int i = 0;
-            foreach (var shortcut in trayTimeShortcuts)
+            fixed (char* textChars = text)
             {
-                Bridge.InsertMenu(awakeTimeMenu, (uint)i, Native.Constants.MF_BYPOSITION | Native.Constants.MF_STRING, (uint)TrayCommands.TC_TIME + (uint)i, shortcut.Key);
-                i++;
+                item.DwTypeData = textChars;
+                _ = Bridge.InsertMenuItemW(menu, uint.MaxValue, 1, &item);
             }
-
-            Bridge.InsertMenu(TrayMenu, 0, Native.Constants.MF_BYPOSITION | Native.Constants.MF_POPUP | (isChecked ? Native.Constants.MF_CHECKED : Native.Constants.MF_UNCHECKED), (uint)awakeTimeMenu, Resources.AWAKE_KEEP_ON_INTERVAL);
         }
 
-        private static void InsertAwakeModeMenuItems(AwakeMode mode)
+        private static void AppendMenuSeparator(nint menu)
         {
-            InsertSeparator(0);
+            MenuItemInfo item = default;
+            item.CbSize = (uint)sizeof(MenuItemInfo);
+            item.FMask = Native.Constants.MIIM_FTYPE;
+            item.FType = Native.Constants.MFT_SEPARATOR;
 
-            InsertMenuItem(0, TrayCommands.TC_MODE_PASSIVE, Resources.AWAKE_OFF, mode == AwakeMode.PASSIVE);
-            InsertMenuItem(0, TrayCommands.TC_MODE_INDEFINITE, Resources.AWAKE_KEEP_INDEFINITELY, mode == AwakeMode.INDEFINITE);
-            InsertMenuItem(0, TrayCommands.TC_MODE_EXPIRABLE, Resources.AWAKE_KEEP_UNTIL_EXPIRATION, mode == AwakeMode.EXPIRABLE, true);
+            _ = Bridge.InsertMenuItemW(menu, uint.MaxValue, 1, &item);
         }
 
         // Tells the shell about the icon: adds it when the shell does not have it, changes it
@@ -930,15 +1273,6 @@ namespace Awake.Core
                     _ = Bridge.DestroyIcon(icons[i]);
                     icons[i] = 0;
                 }
-            }
-        }
-
-        // The taskbar that has the notification area.
-        private static nint FindTaskbar()
-        {
-            fixed (char* className = "Shell_TrayWnd")
-            {
-                return Bridge.FindWindowW(className, null);
             }
         }
     }

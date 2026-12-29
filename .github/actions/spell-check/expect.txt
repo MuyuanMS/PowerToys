@@ -1016,6 +1016,7 @@ LPCTSTR
 lpdw
 lpfn
 LPITEMIDLIST
+lplf
 lpmi
 LPMINMAXINFO
 LPMONITORINFO
@@ -1563,6 +1564,7 @@ quickaccent
 quicklinks
 quickmask
 QUNS
+RADIOCHECK
 RAII
 randi
 rasterization

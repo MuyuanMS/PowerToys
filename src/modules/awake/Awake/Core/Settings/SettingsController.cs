@@ -295,6 +295,17 @@ namespace Awake.Core.Settings
         }
 
         /// <summary>
+        /// Keeps the computer awake for an interval chosen in the tray menu.
+        /// </summary>
+        internal static void SetTimed(uint seconds, [CallerMemberName] string callerName = "")
+        {
+            if (EnsureCurrent())
+            {
+                StartTimed(seconds, _settings!.Properties.KeepDisplayOn, callerName, 0);
+            }
+        }
+
+        /// <summary>
         /// Keeps the computer awake for one of the intervals of the tray menu, named by its
         /// place in the menu as the settings stand.
         /// </summary>
@@ -322,7 +333,11 @@ namespace Awake.Core.Settings
         /// Sets the display settings: turns keeping the display on off when it is on, and on
         /// when it is off.
         /// </summary>
-        internal static void ToggleDisplay([CallerMemberName] string callerName = "")
+        /// <param name="shown">What the setting was shown as to whoever asks for the change, when
+        /// it was shown; the setting then becomes the opposite of that. Null to go by the
+        /// setting as it is.</param>
+        /// <param name="callerName">Who asks.</param>
+        internal static void ToggleDisplay(bool? shown, [CallerMemberName] string callerName = "")
         {
             Logger.LogInfo("Setting display configuration from settings. Invoked by " + callerName + ".");
 
@@ -332,14 +347,21 @@ namespace Awake.Core.Settings
             }
 
             AwakeProperties settings = _settings!.Properties;
-            settings.KeepDisplayOn = !settings.KeepDisplayOn;
-            ApplyDisplayChange(settings);
+            bool keepDisplayOn = !(shown ?? settings.KeepDisplayOn);
+
+            if (settings.KeepDisplayOn != keepDisplayOn)
+            {
+                settings.KeepDisplayOn = keepDisplayOn;
+                ApplyDisplayChange(settings);
+            }
         }
 
         /// <summary>
         /// Turns letting the display go off while the session is locked on or off.
         /// </summary>
-        internal static void ToggleAllowDisplayOffWhileLocked([CallerMemberName] string callerName = "")
+        /// <param name="shown">As for <see cref="ToggleDisplay"/>.</param>
+        /// <param name="callerName">Who asks.</param>
+        internal static void ToggleAllowDisplayOffWhileLocked(bool? shown, [CallerMemberName] string callerName = "")
         {
             Logger.LogInfo("Toggling lock display policy. Invoked by " + callerName + ".");
 
@@ -349,8 +371,13 @@ namespace Awake.Core.Settings
             }
 
             AwakeProperties settings = _settings!.Properties;
-            settings.AllowDisplayOffWhileLocked = !settings.AllowDisplayOffWhileLocked;
-            ApplyDisplayChange(settings);
+            bool allowDisplayOff = !(shown ?? settings.AllowDisplayOffWhileLocked);
+
+            if (settings.AllowDisplayOffWhileLocked != allowDisplayOff)
+            {
+                settings.AllowDisplayOffWhileLocked = allowDisplayOff;
+                ApplyDisplayChange(settings);
+            }
         }
 
         // A change of how the display is treated, made from the tray.

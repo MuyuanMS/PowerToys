@@ -8,6 +8,7 @@ namespace Awake.Core.Native
     internal sealed class Constants
     {
         // Window Messages
+        internal const uint WM_NULL = 0x0000;
         internal const uint WM_DESTROY = 0x0002;
         internal const uint WM_CLOSE = 0x0010;
         internal const uint WM_ENDSESSION = 0x0016;
@@ -33,10 +34,14 @@ namespace Awake.Core.Native
         internal const uint ENDSESSION_CLOSEAPP = 0x00000001;
 
         // System parameters (WM_SETTINGCHANGE, SystemParametersInfoForDpi)
+        internal const uint SPI_GETNONCLIENTMETRICS = 0x0029;
         internal const uint SPI_SETWORKAREA = 0x002F;
 
         // Window styles
         internal const uint WS_POPUP = 0x80000000;
+
+        // Keys. The virtual keys below this one are the buttons of the mouse.
+        internal const int VK_BACK = 0x08;
 
         // Power Broadcast Event Types
         internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
@@ -48,21 +53,26 @@ namespace Awake.Core.Native
         internal const int WTS_SESSION_UNLOCK = 0x8;
         internal const uint NOTIFY_FOR_THIS_SESSION = 0;
 
-        // Menu Flags
-        internal const uint MF_BYPOSITION = 1024;
-        internal const uint MF_STRING = 0;
-        internal const uint MF_SEPARATOR = 0x00000800;
-        internal const uint MF_POPUP = 0x00000010;
-        internal const uint MF_UNCHECKED = 0x00000000;
-        internal const uint MF_CHECKED = 0x00000008;
-        internal const uint MF_ENABLED = 0x00000000;
-        internal const uint MF_DISABLED = 0x00000002;
+        // Menu items (MENUITEMINFO)
+        internal const uint MIIM_STATE = 0x00000001;
+        internal const uint MIIM_ID = 0x00000002;
+        internal const uint MIIM_SUBMENU = 0x00000004;
+        internal const uint MIIM_STRING = 0x00000040;
+        internal const uint MIIM_FTYPE = 0x00000100;
+        internal const uint MFT_STRING = 0x00000000;
+        internal const uint MFT_RADIOCHECK = 0x00000200;
+        internal const uint MFT_SEPARATOR = 0x00000800;
+        internal const uint MFS_DISABLED = 0x00000003;
+        internal const uint MFS_CHECKED = 0x00000008;
 
         // Power requests (POWER_REQUEST_TYPE, REASON_CONTEXT)
         internal const int PowerRequestDisplayRequired = 0;
         internal const int PowerRequestSystemRequired = 1;
         internal const uint POWER_REQUEST_CONTEXT_VERSION = 0;
         internal const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x00000001;
+
+        // Loading libraries
+        internal const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800;
 
         // Standard Handles
         internal const int STD_OUTPUT_HANDLE = -11;
@@ -113,6 +123,7 @@ namespace Awake.Core.Native
         internal const uint NIM_ADD = 0x00000000;
         internal const uint NIM_MODIFY = 0x00000001;
         internal const uint NIM_DELETE = 0x00000002;
+        internal const uint NIM_SETFOCUS = 0x00000003;
         internal const uint NIM_SETVERSION = 0x00000004;
         internal const uint NOTIFYICON_VERSION_4 = 4;
         internal const uint NIN_KEYSELECT = WM_USER + 1;
@@ -122,6 +133,7 @@ namespace Awake.Core.Native
         // Icons, displays and system metrics
         internal const uint IMAGE_ICON = 1;
         internal const uint LR_LOADFROMFILE = 0x00000010;
+        internal const int SM_MENUDROPALIGNMENT = 40;
         internal const int SM_CXSMICON = 49;
         internal const int SM_CYSMICON = 50;
         internal const nint IDI_APPLICATION = 32512;
@@ -130,13 +142,20 @@ namespace Awake.Core.Native
         internal const int MDT_EFFECTIVE_DPI = 0;
 
         // Track Popup Menu Flags
-        internal const uint TPM_LEFT_ALIGN = 0x0000;
+        internal const uint TPM_LEFTALIGN = 0x0000;
+        internal const uint TPM_RIGHTBUTTON = 0x0002;
+        internal const uint TPM_RIGHTALIGN = 0x0008;
         internal const uint TPM_BOTTOMALIGN = 0x0020;
-        internal const uint TPM_LEFT_BUTTON = 0x0000;
+        internal const uint TPM_VERTICAL = 0x0040;
+        internal const uint TPM_RETURNCMD = 0x0100;
 
         // Menu Item Info Flags
         internal const uint MNS_AUTO_DISMISS = 0x10000000;
         internal const uint MIM_STYLE = 0x00000010;
+        internal const uint MF_BYPOSITION = 0x00000400;
+
+        // Draw Text Flags
+        internal const uint DT_SINGLELINE = 0x00000020;
 
         // Timers
         internal const uint TIMERV_DEFAULT_COALESCING = 0;
