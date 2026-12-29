@@ -1104,6 +1104,7 @@ minimizebox
 MINIMIZEEND
 MINIMIZESTART
 MINMAXINFO
+minwinbase
 minwindef
 Mip
 mkdn

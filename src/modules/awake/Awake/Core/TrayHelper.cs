@@ -180,7 +180,7 @@ namespace Awake.Core
                 _syncContext!.BeginMessageLoop();
             });
 
-            _mainThread.IsBackground = true;
+            // A foreground thread: Awake runs for as long as its message loop does.
             _mainThread.Start();
 
             return trayInitialized.Task;

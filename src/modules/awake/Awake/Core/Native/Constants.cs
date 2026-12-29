@@ -32,12 +32,21 @@ namespace Awake.Core.Native
         internal const uint MF_ENABLED = 0x00000000;
         internal const uint MF_DISABLED = 0x00000002;
 
+        // Power requests (POWER_REQUEST_TYPE, REASON_CONTEXT)
+        internal const int PowerRequestDisplayRequired = 0;
+        internal const int PowerRequestSystemRequired = 1;
+        internal const uint POWER_REQUEST_CONTEXT_VERSION = 0;
+        internal const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x00000001;
+
         // Standard Handles
         internal const int STD_OUTPUT_HANDLE = -11;
 
         // Generic Access Rights
         internal const uint GENERIC_WRITE = 0x40000000;
         internal const uint GENERIC_READ = 0x80000000;
+
+        // What functions return in place of a handle when they fail
+        internal const nint INVALID_HANDLE_VALUE = -1;
 
         // Notification Icons
         internal const int NIF_ICON = 0x00000002;
