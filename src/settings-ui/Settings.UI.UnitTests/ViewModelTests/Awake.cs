@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.Collections.Generic;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -11,6 +13,21 @@ namespace ViewModelTests
     [TestClass]
     public class Awake
     {
+        [TestMethod]
+        public void NewSettingsRefreshTheEndDateAndTime()
+        {
+            var viewModel = new AwakeViewModel { ModuleSettings = new AwakeSettings() };
+            var refreshed = new List<string>();
+            viewModel.PropertyChanged += (sender, e) => refreshed.Add(e.PropertyName);
+
+            var settings = new AwakeSettings();
+            settings.Properties.ExpirationDateTime = new DateTimeOffset(2027, 1, 31, 18, 0, 0, TimeSpan.Zero);
+            viewModel.ModuleSettings = settings;
+
+            Assert.AreEqual(new TimeSpan(18, 0, 0), viewModel.ExpirationTime);
+            CollectionAssert.IsSubsetOf(new[] { nameof(viewModel.ExpirationDateTime), nameof(viewModel.ExpirationTime) }, refreshed);
+        }
+
         [TestMethod]
         public void AnIntervalBeginsWhenItIsChosenOrChanged()
         {
