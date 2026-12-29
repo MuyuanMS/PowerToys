@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -31,6 +30,17 @@ namespace Awake.Core
     /// </remarks>
     internal static class Manager
     {
+        // How often the remaining time in the tooltip is brought up to date while nobody is
+        // looking at it. While somebody is, it changes every second.
+        private const uint IdleTooltipRefreshMilliseconds = 10_000;
+
+        // The tooltip is kept current for this long after the pointer was last over the icon or
+        // the tooltip closed, so that a pointer that wanders off and back does not see old text.
+        private const long HoverLingerMilliseconds = 3_000;
+
+        // Should the notice that the tooltip closed never arrive, stop treating it as open.
+        private const long TooltipOpenLimitMilliseconds = 5 * 60 * 1000;
+
         // A timer is never set for longer than this. When it fires early the remaining time is
         // looked at again, which also covers everything that can make a clock jump.
         private const long LongestTimerMilliseconds = 60 * 60 * 1000;
@@ -58,6 +68,8 @@ namespace Awake.Core
         private static bool _countdownShown;
 
         private static bool _sessionTracked;
+        private static bool _tooltipOpen;
+        private static long _tooltipWatchedUntil;
         private static bool _exiting;
 
         internal static bool IsUsingPowerToysConfig { get; set; }
@@ -287,6 +299,23 @@ namespace Awake.Core
             }
         }
 
+        /// <summary>
+        /// The pointer moved over the tray icon.
+        /// </summary>
+        internal static void OnTrayHover()
+        {
+            WatchTooltip(HoverLingerMilliseconds);
+        }
+
+        /// <summary>
+        /// The tooltip of the tray icon opened or closed.
+        /// </summary>
+        internal static void OnTooltipVisibilityChanged(bool open)
+        {
+            _tooltipOpen = open;
+            WatchTooltip(open ? TooltipOpenLimitMilliseconds : HoverLingerMilliseconds);
+        }
+
         internal static void SetModeShellIcon(bool forceAdd = false)
         {
             if (_exiting)
@@ -295,31 +324,31 @@ namespace Awake.Core
                 return;
             }
 
-            Icon icon = TrayHelper.DefaultAwakeIcon;
+            TrayIcon icon = TrayIcon.Default;
             string text = Constants.FullAppName;
 
             switch (CurrentOperatingMode)
             {
                 case AwakeMode.INDEFINITE:
                     text = TrayText.Indefinite(Resources.AWAKE_TRAY_TEXT_INDEFINITE, Resources.AWAKE_TRAY_DISPLAY, GetScreenStateString(), _processId);
-                    icon = TrayHelper.IndefiniteIcon;
+                    icon = TrayIcon.Indefinite;
                     break;
 
                 case AwakeMode.PASSIVE:
                     text = TrayText.Passive(Resources.AWAKE_SCREEN_OFF);
-                    icon = TrayHelper.DisabledIcon;
+                    icon = TrayIcon.Disabled;
                     break;
 
                 case AwakeMode.EXPIRABLE:
                     text = TrayText.Expirable(Resources.AWAKE_TRAY_UNTIL, _expireAt, CultureInfo.CurrentCulture, Resources.AWAKE_TRAY_DISPLAY, GetScreenStateString());
-                    icon = TrayHelper.ExpirableIcon;
+                    icon = TrayIcon.Expirable;
                     break;
 
                 case AwakeMode.TIMED:
                     text = _countdownShown
                         ? TrayText.TimedRemaining(GetTimedRemainingMilliseconds() / 1000, Resources.AWAKE_TRAY_REMAINING, Resources.AWAKE_TRAY_DISPLAY, GetScreenStateString())
                         : TrayText.Timed(Resources.AWAKE_TRAY_TEXT_TIMED, Resources.AWAKE_TRAY_DISPLAY, GetScreenStateString());
-                    icon = TrayHelper.TimedIcon;
+                    icon = TrayIcon.Timed;
                     break;
             }
 
@@ -346,7 +375,6 @@ namespace Awake.Core
 
                     SetPassiveKeepAwake();
                     TrayHelper.Close();
-                    TrayHelper.DisposeIcons();
                 }
                 catch (Exception e)
                 {
@@ -563,6 +591,29 @@ namespace Awake.Core
             }
         }
 
+        private static void WatchTooltip(long milliseconds)
+        {
+            bool wasWatched = IsTooltipWatched();
+            long until = Environment.TickCount64 + milliseconds;
+
+            if (until > _tooltipWatchedUntil || !_tooltipOpen)
+            {
+                _tooltipWatchedUntil = until;
+            }
+
+            if (!wasWatched && _countdownShown && IsTimedKeepAwakeRunning)
+            {
+                // Somebody started looking: show the time that remains right now, and keep it
+                // current from here on.
+                RefreshCountdown();
+            }
+        }
+
+        private static bool IsTooltipWatched()
+        {
+            return Environment.TickCount64 < _tooltipWatchedUntil;
+        }
+
         private static void OnTooltipTimer()
         {
             if (CurrentOperatingMode != AwakeMode.TIMED)
@@ -588,8 +639,16 @@ namespace Awake.Core
 
             SetModeShellIcon();
 
-            // The moment the number of seconds changes.
-            TrayHelper.SetTimer(TimerId.Tooltip, (uint)(remaining % 1000) + 1, Native.Constants.TIMERV_DEFAULT_COALESCING);
+            if (IsTooltipWatched())
+            {
+                // The moment the number of seconds changes.
+                TrayHelper.SetTimer(TimerId.Tooltip, (uint)(remaining % 1000) + 1, Native.Constants.TIMERV_DEFAULT_COALESCING);
+            }
+            else
+            {
+                _tooltipOpen = false;
+                TrayHelper.SetTimer(TimerId.Tooltip, IdleTooltipRefreshMilliseconds, IdleTooltipRefreshMilliseconds / 4);
+            }
         }
     }
 }

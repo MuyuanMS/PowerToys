@@ -16,6 +16,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using Awake.Core;
+using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
@@ -117,7 +118,7 @@ namespace Awake
                 return 1;
             }
 
-            TrayHelper.SetShellIcon(Core.Constants.FullAppName, TrayHelper.DefaultAwakeIcon);
+            TrayHelper.SetShellIcon(Core.Constants.FullAppName, TrayIcon.Default);
 
             if (!instantiated)
             {

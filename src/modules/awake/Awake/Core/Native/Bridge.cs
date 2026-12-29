@@ -147,7 +147,7 @@ namespace Awake.Core.Native
         [LibraryImport("user32.dll")]
         internal static partial int KillTimer(nint hWnd, nuint uIDEvent);
 
-        // user32: tray menu
+        // user32: tray menu and icons
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern IntPtr CreatePopupMenu();
 
@@ -168,13 +168,35 @@ namespace Awake.Core.Native
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern bool SetForegroundWindow(IntPtr hWnd);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool GetCursorPos(out Point lpPoint);
+        [LibraryImport("user32.dll")]
+        internal static partial nint FindWindowW(char* lpClassName, char* lpWindowName);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int GetCursorPos(Point* lpPoint);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint LoadImageW(nint hInst, char* name, uint type, int cx, int cy, uint fuLoad);
+
+        [LibraryImport("user32.dll")]
+        internal static partial int DestroyIcon(nint hIcon);
+
+        // shcore
+        [LibraryImport("shcore.dll")]
+        internal static partial int GetDpiForMonitor(nint hmonitor, int dpiType, uint* dpiX, uint* dpiY);
+
+        // comctl32, version 6: named in the application manifest
+        [LibraryImport("comctl32.dll")]
+        internal static partial int LoadIconWithScaleDown(nint hinst, char* pszName, int cx, int cy, nint* phico);
 
         // shell32
-        [DllImport("shell32.dll", SetLastError = true)]
-        internal static extern bool Shell_NotifyIcon(int dwMessage, ref NotifyIconData pnid);
+        [LibraryImport("shell32.dll")]
+        internal static partial int Shell_NotifyIconW(uint dwMessage, NotifyIconData* lpData);
 
         // wtsapi32
         [LibraryImport("wtsapi32.dll")]

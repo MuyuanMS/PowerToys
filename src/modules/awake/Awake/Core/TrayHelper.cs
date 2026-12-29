@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using Awake.Core.Models;
@@ -43,16 +42,11 @@ namespace Awake.Core
         /// <summary>Posted when the console window is closed or Ctrl+C is pressed in it.</summary>
         internal const uint ConsoleControlMessage = Native.Constants.WM_APP + 4;
 
-        internal static readonly Icon DefaultAwakeIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/awake.ico"));
-        internal static readonly Icon TimedIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/timed.ico"));
-        internal static readonly Icon ExpirableIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/expirable.ico"));
-        internal static readonly Icon IndefiniteIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/indefinite.ico"));
-        internal static readonly Icon DisabledIcon = new(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets/Awake/disabled.ico"));
-
         private const uint FirstApplicationMessage = ExitSignalMessage;
         private const uint LastApplicationMessage = ConsoleControlMessage;
 
-        private const int TrayIconId = 1000;
+        private const uint TrayIconId = 1000;
+        private const uint TrayCallbackMessage = Native.Constants.WM_USER;
 
         // Showing the icon can fail while Explorer is starting or restarting. It is tried again
         // after 500 ms, then 1000 ms, then every 2000 ms.
@@ -70,29 +64,23 @@ namespace Awake.Core
         private static nint _messageKey;
 
         // What the icon is to show, whether the shell was asked for it and whether it has it.
-        private static string _text = Constants.FullAppName;
-        private static Icon _icon = DefaultAwakeIcon;
+        private static string? _text;
+        private static TrayIcon _icon;
         private static bool _iconAnnounced;
         private static bool _iconAdded;
         private static int _addAttempts;
+
+        // The icons loaded so far, the scaling of the display they were loaded for, and the icons
+        // that could not be loaded, a bit for each.
+        private static nint[]? _icons;
+        private static uint _iconDpi;
+        private static uint _iconsUnavailable;
 
         private static bool _sessionTracked;
 
         private static bool _menuOpen;
 
         private static IntPtr TrayMenu { get; set; }
-
-        /// <summary>
-        /// Disposes of all icon resources to prevent GDI handle leaks.
-        /// </summary>
-        internal static void DisposeIcons()
-        {
-            DefaultAwakeIcon?.Dispose();
-            TimedIcon?.Dispose();
-            ExpirableIcon?.Dispose();
-            IndefiniteIcon?.Dispose();
-            DisabledIcon?.Dispose();
-        }
 
         /// <summary>
         /// Creates the hidden window that receives Awake's messages.
@@ -183,7 +171,7 @@ namespace Awake.Core
         /// <summary>
         /// Sets what the tray icon shows.
         /// </summary>
-        internal static void SetShellIcon(string text, Icon icon, bool forceAdd = false)
+        internal static void SetShellIcon(string text, TrayIcon icon, bool forceAdd = false)
         {
             _text = text;
             _icon = icon;
@@ -236,13 +224,11 @@ namespace Awake.Core
             {
                 // Also when the shell never said that it has the icon: an answer that did not
                 // come in time is not a no.
-                NotifyIconData data = new()
-                {
-                    CbSize = Marshal.SizeOf<NotifyIconData>(),
-                    HWnd = window,
-                    UId = TrayIconId,
-                };
-                Bridge.Shell_NotifyIcon(Native.Constants.NIM_DELETE, ref data);
+                NotifyIconData data = default;
+                data.CbSize = (uint)sizeof(NotifyIconData);
+                data.HWnd = window;
+                data.UId = TrayIconId;
+                _ = Bridge.Shell_NotifyIconW(Native.Constants.NIM_DELETE, &data);
                 _iconAnnounced = false;
                 _iconAdded = false;
             }
@@ -280,13 +266,8 @@ namespace Awake.Core
         {
             switch (message)
             {
-                case Native.Constants.WM_USER:
-                    if ((uint)lParam is Native.Constants.WM_LBUTTONDOWN or Native.Constants.WM_RBUTTONDOWN)
-                    {
-                        // Show the context menu associated with the tray icon
-                        ShowContextMenu(hWnd);
-                    }
-
+                case TrayCallbackMessage:
+                    OnTrayNotification(hWnd, wParam, lParam);
                     return 0;
 
                 case Native.Constants.WM_TIMER:
@@ -314,6 +295,21 @@ namespace Awake.Core
 
                 case Native.Constants.WM_TIMECHANGE:
                     Manager.OnTimeChanged();
+                    break;
+
+                case Native.Constants.WM_DISPLAYCHANGE:
+                    // The resolution or the scaling of a display changed, or the displays were
+                    // arranged differently.
+                    RefreshIconSize();
+                    break;
+
+                case Native.Constants.WM_SETTINGCHANGE:
+                    if ((uint)wParam == Native.Constants.SPI_SETWORKAREA)
+                    {
+                        // The taskbar changed its size or went to another display.
+                        RefreshIconSize();
+                    }
+
                     break;
 
                 case Native.Constants.WM_SYSCOMMAND:
@@ -378,6 +374,13 @@ namespace Awake.Core
                     if (message == _taskbarCreatedMessage && message != 0)
                     {
                         Logger.LogInfo("Taskbar re-created");
+
+                        // The new taskbar may be on a display with another scaling.
+                        if (GetTrayDpi() != _iconDpi)
+                        {
+                            DiscardIcons();
+                        }
+
                         Manager.SetModeShellIcon(forceAdd: true);
                     }
 
@@ -413,6 +416,45 @@ namespace Awake.Core
 
                 default:
                     KillTimer(timer);
+                    break;
+            }
+        }
+
+        // The shell tells what happens to the icon. With version 4 of that interface, which Awake
+        // asks for, the low word of lParam is what happened and the high word is the icon; wParam
+        // holds where on the screen. A message that only carries what happened, the older form,
+        // is understood as well.
+        private static void OnTrayNotification(nint hWnd, nuint wParam, nint lParam)
+        {
+            // Either form names the icon. A message that does not is not the shell's.
+            if ((((ulong)lParam >> 16) & 0xFFFF) != TrayIconId && (ulong)wParam != TrayIconId)
+            {
+                return;
+            }
+
+            switch ((uint)lParam & 0xFFFF)
+            {
+                case Native.Constants.WM_MOUSEMOVE:
+                    Manager.OnTrayHover();
+                    break;
+
+                case Native.Constants.NIN_POPUPOPEN:
+                    Manager.OnTooltipVisibilityChanged(true);
+                    break;
+
+                case Native.Constants.NIN_POPUPCLOSE:
+                    Manager.OnTooltipVisibilityChanged(false);
+                    break;
+
+                case Native.Constants.WM_LBUTTONDOWN:
+                case Native.Constants.WM_RBUTTONDOWN:
+                case Native.Constants.NIN_KEYSELECT:
+                case Native.Constants.WM_CONTEXTMENU:
+                    // Show the context menu associated with the tray icon: at a click with either
+                    // mouse button, and at Enter, the space bar, the menu key or Shift+F10 while
+                    // the icon has the focus. The taskbar of Windows 11 reports those keys as
+                    // clicks; older ones report them as what they are.
+                    ShowContextMenu(hWnd, wParam, lParam);
                     break;
             }
         }
@@ -466,10 +508,11 @@ namespace Awake.Core
             }
         }
 
-        private static void ShowContextMenu(nint hWnd)
+        private static void ShowContextMenu(nint hWnd, nuint wParam, nint lParam)
         {
             if (_menuOpen)
             {
+                // The shell reports a click in more than one way.
                 return;
             }
 
@@ -477,7 +520,7 @@ namespace Awake.Core
 
             try
             {
-                TrackContextMenu(hWnd);
+                TrackContextMenu(hWnd, GetPosition(wParam, lParam));
             }
             finally
             {
@@ -485,7 +528,7 @@ namespace Awake.Core
             }
         }
 
-        private static void TrackContextMenu(nint hWnd)
+        private static void TrackContextMenu(nint hWnd, Point position)
         {
             if (Manager.IsUsingPowerToysConfig && SettingsController.EnsureCurrent())
             {
@@ -500,9 +543,6 @@ namespace Awake.Core
 
             Bridge.SetForegroundWindow(hWnd);
 
-            // Get cursor position in screen coordinates
-            Bridge.GetCursorPos(out Native.User32.Point cursorPos);
-
             // Set menu information
             MenuInfo menuInfo = new()
             {
@@ -512,14 +552,32 @@ namespace Awake.Core
             };
             Bridge.SetMenuInfo(TrayMenu, ref menuInfo);
 
-            // Display the context menu at the cursor position
+            // Display the context menu where the icon was clicked
             Bridge.TrackPopupMenuEx(
                   TrayMenu,
                   Native.Constants.TPM_LEFT_ALIGN | Native.Constants.TPM_BOTTOMALIGN | Native.Constants.TPM_LEFT_BUTTON,
-                  cursorPos.X,
-                  cursorPos.Y,
+                  position.X,
+                  position.Y,
                   hWnd,
                   IntPtr.Zero);
+        }
+
+        // Where the click was, or where the icon is when the keyboard was used. A message in the
+        // older form does not say; the pointer then stands for it.
+        private static Point GetPosition(nuint wParam, nint lParam)
+        {
+            Point position;
+            if ((((ulong)lParam >> 16) & 0xFFFF) == TrayIconId)
+            {
+                position.X = (short)((ulong)wParam & 0xFFFF);
+                position.Y = (short)(((ulong)wParam >> 16) & 0xFFFF);
+            }
+            else
+            {
+                _ = Bridge.GetCursorPos(&position);
+            }
+
+            return position;
         }
 
         private static void SetTray(AwakeSettings settings, bool startedFromPowerToys)
@@ -620,38 +678,68 @@ namespace Awake.Core
                 return;
             }
 
-            NotifyIconData data = new()
-            {
-                CbSize = Marshal.SizeOf<NotifyIconData>(),
-                HWnd = window,
-                UId = TrayIconId,
-                UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE,
-                UCallbackMessage = (int)Native.Constants.WM_USER,
-                HIcon = _icon.Handle,
-                SzTip = _text,
-            };
+            nint icon = GetIcon(_icon);
 
-            if (_iconAdded && Bridge.Shell_NotifyIcon(Native.Constants.NIM_MODIFY, ref data))
+            NotifyIconData data = default;
+            data.CbSize = (uint)sizeof(NotifyIconData);
+            data.HWnd = window;
+            data.UId = TrayIconId;
+            data.UFlags = Native.Constants.NIF_ICON | Native.Constants.NIF_TIP | Native.Constants.NIF_MESSAGE | Native.Constants.NIF_SHOWTIP;
+            data.UCallbackMessage = TrayCallbackMessage;
+            data.HIcon = icon;
+
+            string text = _text ?? Constants.FullAppName;
+            SetTip(&data, text);
+
+            if (_iconAdded && Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, &data) != 0)
             {
                 return;
             }
 
             // Not there yet, or no longer: Explorer may have started anew without Awake hearing
             // of it yet.
+            //
+            // The text an icon is added with is the name Windows knows the icon by from then on:
+            // the taskbar settings list the icon under it, and a screen reader says it before the
+            // tooltip. So the icon is added under the name of Awake and gets its tooltip, which
+            // tells the mode of the moment, right after.
+            bool named = text != Constants.FullAppName;
+            if (named)
+            {
+                SetTip(&data, Constants.FullAppName);
+            }
+
             _iconAnnounced = true;
 
-            bool added = Bridge.Shell_NotifyIcon(Native.Constants.NIM_ADD, ref data);
-            int errorCode = added ? 0 : Marshal.GetLastWin32Error();
+            bool added = Bridge.Shell_NotifyIconW(Native.Constants.NIM_ADD, &data) != 0;
+            int errorCode = added ? 0 : Marshal.GetLastSystemError();
+
+            if (named)
+            {
+                SetTip(&data, text);
+            }
 
             if (!added && !_iconAdded)
             {
                 // An earlier attempt may have got through after all although it was reported
                 // as failed. In that case the icon is there and can be changed.
-                added = Bridge.Shell_NotifyIcon(Native.Constants.NIM_MODIFY, ref data);
+                added = Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, &data) != 0;
+                named = false;
             }
 
             if (added)
             {
+                // Ask for the current notification interface: where a click happened, keyboard
+                // use, and word of the tooltip opening and closing.
+                data.UVersion = Native.Constants.NOTIFYICON_VERSION_4;
+                _ = Bridge.Shell_NotifyIconW(Native.Constants.NIM_SETVERSION, &data);
+
+                if (named)
+                {
+                    data.UFlags = Native.Constants.NIF_TIP | Native.Constants.NIF_SHOWTIP;
+                    _ = Bridge.Shell_NotifyIconW(Native.Constants.NIM_MODIFY, &data);
+                }
+
                 if (_addAttempts > 0)
                 {
                     Logger.LogInfo("Successfully set shell icon on attempt " + (_addAttempts + 1) + ". Action: Add");
@@ -666,7 +754,7 @@ namespace Awake.Core
             _iconAdded = false;
             _addAttempts++;
 
-            Logger.LogInfo("Could not set the shell icon. Action: Add, error code: " + errorCode + ", attempt: " + _addAttempts + "/" + MaximumAddAttempts + ". HIcon handle is " + data.HIcon + " and HWnd is " + window + ".");
+            Logger.LogInfo("Could not set the shell icon. Action: Add, error code: " + errorCode + ", attempt: " + _addAttempts + "/" + MaximumAddAttempts + ". HIcon handle is " + icon + " and HWnd is " + window + ".");
 
             if (_addAttempts >= MaximumAddAttempts)
             {
@@ -680,6 +768,178 @@ namespace Awake.Core
 
             int delay = Math.Min(AddRetryBaseMilliseconds * (1 << (_addAttempts - 1)), AddRetryMaximumMilliseconds);
             SetTimer(TimerId.TrayIcon, (uint)delay, Native.Constants.TIMERV_DEFAULT_COALESCING);
+        }
+
+        private static void SetTip(NotifyIconData* data, string text)
+        {
+            int length = Math.Min(text.Length, NotifyIconData.TipCapacity - 1);
+            for (int i = 0; i < length; i++)
+            {
+                data->SzTip[i] = text[i];
+            }
+
+            data->SzTip[length] = '\0';
+        }
+
+        // Icons are loaded when they are first shown, at the size the notification area uses,
+        // and kept: Awake normally shows one or two of the five.
+        private static nint GetIcon(TrayIcon icon)
+        {
+            nint[] icons = _icons ??= new nint[(int)TrayIcon.Count];
+
+            nint handle = icons[(int)icon];
+            if (handle != 0 || (_iconsUnavailable & (1u << (int)icon)) != 0)
+            {
+                return handle;
+            }
+
+            if (_iconDpi == 0)
+            {
+                _iconDpi = GetTrayDpi();
+            }
+
+            int width = Bridge.GetSystemMetricsForDpi(Native.Constants.SM_CXSMICON, _iconDpi);
+            int height = Bridge.GetSystemMetricsForDpi(Native.Constants.SM_CYSMICON, _iconDpi);
+
+            string fileName = icon switch
+            {
+                TrayIcon.Disabled => "disabled.ico",
+                TrayIcon.Indefinite => "indefinite.ico",
+                TrayIcon.Timed => "timed.ico",
+                TrayIcon.Expirable => "expirable.ico",
+                _ => "awake.ico",
+            };
+
+            int error = 0;
+            string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", fileName);
+            fixed (char* pathChars = path)
+            {
+                if (IsTrayIconPictureSize(width) && width == height)
+                {
+                    // The file holds a picture of this very size, which is taken as it is.
+                    handle = Bridge.LoadImageW(0, pathChars, Native.Constants.IMAGE_ICON, width, height, Native.Constants.LR_LOADFROMFILE);
+                    if (handle == 0)
+                    {
+                        error = Marshal.GetLastSystemError();
+                    }
+                }
+                else
+                {
+                    // At a scaling such as 125 % there is no picture of the right size. The next
+                    // larger one made smaller looks better than a smaller one made larger. Making
+                    // it smaller is the business of the common controls library, which is only
+                    // loaded when this is needed.
+                    error = LoadScaledIcon(pathChars, width, height, &handle);
+                }
+            }
+
+            if (handle == 0)
+            {
+                Logger.LogError("Could not load the tray icon " + path + ". Error code: " + error);
+
+                // The icon of the application itself, which is part of the executable.
+                handle = Bridge.LoadImageW(Bridge.GetModuleHandleW(null), (char*)Native.Constants.IDI_APPLICATION, Native.Constants.IMAGE_ICON, width, height, 0);
+
+                if (handle == 0)
+                {
+                    // Said once. Awake looks again when the icons are needed in another size.
+                    _iconsUnavailable |= 1u << (int)icon;
+                }
+            }
+
+            icons[(int)icon] = handle;
+            return handle;
+        }
+
+        /// <summary>
+        /// Returns whether the icon files of the tray hold a picture that is this many pixels
+        /// wide and high. A unit test compares this with the files.
+        /// </summary>
+        internal static bool IsTrayIconPictureSize(int size)
+        {
+            return size is 16 or 24 or 32 or 48;
+        }
+
+        private static int LoadScaledIcon(char* path, int width, int height, nint* handle)
+        {
+            try
+            {
+                int result = Bridge.LoadIconWithScaleDown(0, path, width, height, handle);
+                if (result >= 0 && *handle != 0)
+                {
+                    return 0;
+                }
+
+                *handle = 0;
+                return result;
+            }
+            catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException)
+            {
+                // Not the version of the library that can do this. The picture closest in size,
+                // stretched or squeezed, is better than none.
+                *handle = Bridge.LoadImageW(0, path, Native.Constants.IMAGE_ICON, width, height, Native.Constants.LR_LOADFROMFILE);
+                return *handle != 0 ? 0 : Marshal.GetLastSystemError();
+            }
+        }
+
+        // The scaling of the display the notification area is on, in dots per inch. That is the
+        // display with the taskbar; without a taskbar, the main display. The display is asked
+        // and not the taskbar, which takes a moment to follow when the scaling changes.
+        private static uint GetTrayDpi()
+        {
+            uint horizontal = 0;
+            uint vertical = 0;
+            nint monitor = Bridge.MonitorFromWindow(FindTaskbar(), Native.Constants.MONITOR_DEFAULTTOPRIMARY);
+
+            return Bridge.GetDpiForMonitor(monitor, Native.Constants.MDT_EFFECTIVE_DPI, &horizontal, &vertical) >= 0 && horizontal != 0
+                ? horizontal
+                : Native.Constants.USER_DEFAULT_SCREEN_DPI;
+        }
+
+        // Shows the icon in its new size when the display with the notification area has changed
+        // its scaling. The icon Explorer has is of the old size, and Explorer would stretch or
+        // squeeze that one.
+        private static void RefreshIconSize()
+        {
+            if (_iconDpi == 0 || GetTrayDpi() == _iconDpi)
+            {
+                return;
+            }
+
+            DiscardIcons();
+            UpdateShellIcon();
+        }
+
+        // Forgets the icons loaded so far. They are loaded again, at the size that is right
+        // by then, when they are next shown.
+        private static void DiscardIcons()
+        {
+            _iconDpi = 0;
+            _iconsUnavailable = 0;
+
+            nint[]? icons = _icons;
+            if (icons == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < icons.Length; i++)
+            {
+                if (icons[i] != 0)
+                {
+                    _ = Bridge.DestroyIcon(icons[i]);
+                    icons[i] = 0;
+                }
+            }
+        }
+
+        // The taskbar that has the notification area.
+        private static nint FindTaskbar()
+        {
+            fixed (char* className = "Shell_TrayWnd")
+            {
+                return Bridge.FindWindowW(className, null);
+            }
         }
     }
 }
