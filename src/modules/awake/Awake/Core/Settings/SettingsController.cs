@@ -7,7 +7,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
-using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 
 namespace Awake.Core.Settings

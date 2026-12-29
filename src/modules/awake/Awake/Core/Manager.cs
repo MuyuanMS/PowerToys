@@ -5,13 +5,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.IO;
 using System.Runtime.CompilerServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Settings;
 using Awake.Properties;
-using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.Win32;
 
@@ -82,21 +80,6 @@ namespace Awake.Core
         internal static void SetAllowDisplayOffWhileLocked(bool value)
         {
             _allowDisplayOffWhileLocked = value;
-        }
-
-        internal static unsafe void AllocateConsole()
-        {
-            Bridge.AllocConsole();
-
-            nint output;
-            fixed (char* name = "CONOUT$")
-            {
-                output = Bridge.CreateFileW(name, Native.Constants.GENERIC_READ | Native.Constants.GENERIC_WRITE, Native.Constants.FILE_SHARE_WRITE, null, Native.Constants.OPEN_ALWAYS, 0, 0);
-            }
-
-            Bridge.SetStdHandle(Native.Constants.STD_OUTPUT_HANDLE, output);
-
-            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), Console.OutputEncoding) { AutoFlush = true });
         }
 
         internal static void SetIndefiniteKeepAwake(bool keepDisplayOn = false, uint processId = 0, [CallerMemberName] string callerName = "")
@@ -367,6 +350,7 @@ namespace Awake.Core
 
                     SetPassiveKeepAwake();
                     TrayHelper.Close();
+                    Logger.Flush();
                 }
                 catch (Exception e)
                 {

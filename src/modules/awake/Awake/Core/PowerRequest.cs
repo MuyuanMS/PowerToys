@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using Awake.Core.Models;
 using Awake.Core.Native;
 using Awake.Core.Native.Kernel32;
-using ManagedCommon;
 
 namespace Awake.Core
 {

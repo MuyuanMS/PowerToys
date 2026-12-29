@@ -26,5 +26,8 @@ namespace Awake.Core.Models
 
         /// <summary>Another attempt to show the tray icon.</summary>
         TrayIcon = 6,
+
+        /// <summary>Removing the log folders of old versions.</summary>
+        LogCleanup = 7,
     }
 }
