@@ -82,28 +82,28 @@ PowerToys.Awake.exe --pid 1234
 
 1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses direct `Shell_NotifyIcon` API for tray icon management.
 
-2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()` and `Observable.Timer()`. File system watching uses 25ms throttle to debounce rapid config changes.
+2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner and the process Awake is bound to are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The watcher of the settings file posts a message as well, and the file is read when it has been left alone for 25 ms. The messages Awake posts to itself carry a key only this process knows, so a message from another program is not taken for one of them.
 
-3. **Custom SynchronizationContext** - Queue-based message dispatch ensures tray operations run on a dedicated thread for thread-safe UI updates.
-
-4. **Dual-Mode Operation**
+3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-5. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+
+5. **Clean Exit** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends.
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `Program.cs` | Entry point & CLI parsing |
-| `Core/Manager.cs` | State orchestration & power management |
+| `Program.cs` | Entry point, CLI parsing & exit paths |
+| `Core/Manager.cs` | Keep-awake modes, timers & state |
 | `Core/PowerRequest.cs` | The power request |
-| `Core/TrayHelper.cs` | System tray UI management |
-| `Core/Models/` | Awake's own types: tray commands and icon actions |
+| `Core/TrayHelper.cs` | Message window, tray icon & menu |
+| `Core/Models/` | Awake's own types: tray commands, timers |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
-| `Core/Threading/SingleThreadSynchronizationContext.cs` | Threading utilities |
+| `Core/Native/NativeWait.cs` | Thread pool waits that post to the message loop |
 
 ## Building
 
@@ -133,7 +133,6 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 ## Dependencies
 
 - **System.CommandLine** - Command-line parsing
-- **System.Reactive** - Rx.NET for timer management
 - **PowerToys.ManagedCommon** - Shared PowerToys utilities
 - **PowerToys.Settings.UI.Lib** - Settings integration
 - **PowerToys.Interop** - Native interop layer

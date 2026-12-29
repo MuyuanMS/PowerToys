@@ -255,6 +255,7 @@ CMN
 CMONITORS
 cmph
 CNF
+Coalescable
 coclass
 CODENAME
 codereview
@@ -1375,6 +1376,7 @@ pbi
 PBP
 pbrush
 pcb
+pcbe
 pcch
 pcelt
 pch
@@ -1403,6 +1405,7 @@ pesi
 pevent
 PEXCEPTION
 pfn
+pfnwa
 pfo
 pft
 pgp
@@ -1958,8 +1961,10 @@ threadpool
 throughs
 TILEDWINDOW
 TILLSON
+TIMECHANGE
 timedate
 timediff
+TIMERV
 timeutil
 TITLEBARINFO
 Titlecase
