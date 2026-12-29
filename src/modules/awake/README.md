@@ -84,7 +84,7 @@ PowerToys.Awake.exe --pid 1234
 
 2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, and a tray notification has to name Awake's icon, so a message from another program is not taken for either.
 
-3. **Small Startup** - Awake reads and writes `settings.json` with a JSON reader and writer of its own, and writes the shared PowerToys log format directly. It loads none of the PowerToys settings, interop or logging libraries, nor System.Text.Json. Each of these pieces has unit tests that hold it against the library it stands in for.
+3. **Small Startup** - Awake reads and writes `settings.json` with a JSON reader and writer of its own, parses the usual command lines itself and writes the shared PowerToys log format directly. It loads none of the PowerToys settings, interop or logging libraries, nor System.Text.Json, and System.CommandLine only for `--help`, errors and unusual command lines. Each of these pieces has unit tests that hold it against the library it stands in for.
 
 4. **Nothing Waits That Does Not Have To**
    - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
@@ -104,12 +104,13 @@ PowerToys.Awake.exe --pid 1234
 
 | File | Purpose |
 |------|---------|
-| `Program.cs` | Entry point, CLI parsing & exit paths |
+| `Program.cs` | Entry point, startup sequence & exit paths |
 | `Core/Manager.cs` | Keep-awake modes, timers & state |
 | `Core/PowerRequest.cs` | The power request |
 | `Core/TrayHelper.cs` | Message window, tray icon & menu |
 | `Core/Settings/SettingsController.cs` | Reads, watches & writes the settings file |
 | `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
+| `Core/FastArgumentParser.cs`, `Core/CommandLineFallback.cs` | CLI parsing: the usual forms directly, everything else through System.CommandLine |
 | `Core/Logger.cs` | Buffered log in the shared PowerToys format |
 | `Core/Models/` | Awake's own types: modes, tray commands, timers |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
@@ -144,7 +145,7 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 
 ## Dependencies
 
-- **System.CommandLine** - Command-line parsing
+- **System.CommandLine** - Help, error messages and uncommon command lines
 - **PowerToys.ManagedTelemetry** - Telemetry events
 
 `Awake.UnitTests` additionally references **PowerToys.ManagedCommon**, **PowerToys.Settings.UI.Lib** and **PowerToys.Interop**: Awake itself no longer loads them, and the tests compare its own settings, log and constant handling with theirs.

@@ -3,13 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.CommandLine;
-using System.CommandLine.Parsing;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -45,6 +42,8 @@ namespace Awake
 
         private static readonly ETWTrace _etwTrace = new();
 
+        private static LaunchOptions _options;
+
         private static nint _instanceMutex;
         private static bool _instanceMutexOwned;
         private static nint _exitEvent;
@@ -65,28 +64,18 @@ namespace Awake
 
         private static int Main(string[] args)
         {
-            var rootCommand = BuildRootCommand();
-
             _ = Bridge.AttachConsole(Core.Native.Constants.ATTACH_PARENT_PROCESS);
 
-            var parseResult = rootCommand.Parse(args);
+            Logger.LogInfo("Parsing parameters...");
 
-            if (parseResult.Tokens.Any(t => t.Value.ToLowerInvariant() is "--help" or "-h" or "-?"))
+            if (!FastArgumentParser.TryParse(args, out _options))
             {
-                // Print help and exit.
-                return Invoke(parseResult);
-            }
-
-            if (parseResult.Errors.Count > 0)
-            {
-                // Shows errors and returns non-zero.
-                LogCLITelemetry(successful: false);
-                return Invoke(parseResult);
-            }
-
-            if (parseResult.Action != rootCommand.Action)
-            {
-                return Invoke(parseResult);
+                if (!ParseWithCommandLineLibrary(args, out int exitCode))
+                {
+                    // Help was shown or errors were reported.
+                    Logger.Flush();
+                    return exitCode;
+                }
             }
 
             bool instantiated = AcquireInstanceMutex();
@@ -138,8 +127,8 @@ namespace Awake
                     // system power capabilities and aggregate them in the log.
                     Logger.LogInfo(DescribePowerCapabilities());
 
-                    var result = parseResult.Invoke();
-                    LogCLITelemetry(successful: result == 0);
+                    HandleCommandLineArguments();
+                    LogCLITelemetry(successful: true);
 
                     // What Awake noted while it started is written now. From here on the log file
                     // keeps up with what Awake does.
@@ -157,119 +146,14 @@ namespace Awake
             }
         }
 
-        private static RootCommand BuildRootCommand()
+        // Kept out of line so that the command line library is not loaded unless it is used.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool ParseWithCommandLineLibrary(string[] args, out int exitCode)
         {
-            Logger.LogInfo("Parsing parameters...");
-
-            Option<bool> configOption = new("--use-pt-config", "-c")
-            {
-                Description = Resources.AWAKE_CMD_HELP_CONFIG_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<bool> displayOption = new("--display-on", "-d")
-            {
-                Description = Resources.AWAKE_CMD_HELP_DISPLAY_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<uint> timeOption = new("--time-limit", "-t")
-            {
-                Description = Resources.AWAKE_CMD_HELP_TIME_OPTION,
-                DefaultValueFactory = _ => 0,
-                Arity = ArgumentArity.ExactlyOne,
-                Required = false,
-            };
-
-            Option<int> pidOption = new("--pid", "-p")
-            {
-                Description = Resources.AWAKE_CMD_HELP_PID_OPTION,
-                DefaultValueFactory = _ => 0,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<string> expireAtOption = new("--expire-at", "-e")
-            {
-                Description = Resources.AWAKE_CMD_HELP_EXPIRE_AT_OPTION,
-                DefaultValueFactory = _ => string.Empty,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            Option<bool> parentPidOption = new("--use-parent-pid", "-u")
-            {
-                Description = Resources.AWAKE_CMD_PARENT_PID_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
-            };
-
-            timeOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !uint.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"Interval in --time-limit could not be parsed correctly. Check that the value is valid and doesn't exceed 4,294,967,295. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            pidOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !int.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"PID value in --pid could not be parsed correctly. Check that the value is valid and falls within the boundaries of Windows PID process limits. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            expireAtOption.Validators.Add(result =>
-            {
-                if (result.Tokens.Count != 0 && !DateTimeOffset.TryParse(result.Tokens[0].Value, out _))
-                {
-                    string errorMessage = $"Date and time value in --expire-at could not be parsed correctly. Check that the value is valid date and time. Refer to https://aka.ms/powertoys/awake for format examples. Value used: {result.Tokens[0].Value}.";
-                    Logger.LogError(errorMessage);
-                    result.AddError(errorMessage);
-                }
-            });
-
-            RootCommand? rootCommand =
-            [
-                configOption,
-                displayOption,
-                timeOption,
-                pidOption,
-                expireAtOption,
-                parentPidOption,
-            ];
-
-            rootCommand.Description = Core.Constants.AppName;
-            rootCommand.SetAction(parseResult => HandleCommandLineArguments(
-                parseResult.GetValue(configOption),
-                parseResult.GetValue(displayOption),
-                parseResult.GetValue(timeOption),
-                parseResult.GetValue(pidOption),
-                parseResult.GetValue(expireAtOption) ?? string.Empty,
-                parseResult.GetValue(parentPidOption)));
-
-            return rootCommand;
+            return CommandLineFallback.TryParse(args, out _options, out exitCode);
         }
 
-        // Shows the help or the errors, after which Awake ends.
-        private static int Invoke(ParseResult parseResult)
-        {
-            int exitCode = parseResult.Invoke();
-            Logger.Flush();
-            return exitCode;
-        }
-
-        private static void LogCLITelemetry(bool successful)
+        internal static void LogCLITelemetry(bool successful)
         {
             try
             {
@@ -513,9 +397,9 @@ namespace Awake
             }
         }
 
-        private static void HandleCommandLineArguments(bool usePtConfig, bool displayOn, uint timeLimit, int pid, string expireAt, bool useParentPid)
+        private static void HandleCommandLineArguments()
         {
-            if (pid == 0 && !useParentPid)
+            if (_options.Pid == 0 && !_options.UseParentPid)
             {
                 Logger.LogInfo("No PID specified. Allocating console...");
                 Logger.BeginConsoleOutput();
@@ -527,14 +411,14 @@ namespace Awake
                 StartedFromPowerToys = true;
             }
 
-            Logger.LogInfo($"The value for --use-pt-config is: {usePtConfig}");
-            Logger.LogInfo($"The value for --display-on is: {displayOn}");
-            Logger.LogInfo($"The value for --time-limit is: {timeLimit}");
-            Logger.LogInfo($"The value for --pid is: {pid}");
-            Logger.LogInfo($"The value for --expire-at is: {expireAt}");
-            Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
+            Logger.LogInfo("The value for " + LaunchOptions.UsePtConfigName + " is: " + _options.UsePtConfig);
+            Logger.LogInfo("The value for " + LaunchOptions.DisplayOnName + " is: " + _options.DisplayOn);
+            Logger.LogInfo("The value for " + LaunchOptions.TimeLimitName + " is: " + _options.TimeLimit);
+            Logger.LogInfo("The value for " + LaunchOptions.PidName + " is: " + _options.Pid);
+            Logger.LogInfo("The value for " + LaunchOptions.ExpireAtName + " is: " + _options.ExpireAt);
+            Logger.LogInfo("The value for " + LaunchOptions.UseParentPidName + " is: " + _options.UseParentPid);
 
-            if (usePtConfig)
+            if (_options.UsePtConfig)
             {
                 // Configuration file is used, therefore we disregard any other command-line parameter
                 // and instead watch for changes in the file. This is used as a priority against all other arguments,
@@ -545,51 +429,51 @@ namespace Awake
                 SettingsController.ApplyInitialSettings();
                 SettingsController.StartWatching();
 
-                if (pid != 0)
+                if (_options.Pid != 0)
                 {
-                    if (!TryOpenProcess(pid))
+                    if (!TryOpenProcess(_options.Pid))
                     {
-                        Logger.LogError($"PID {pid} does not exist or is not accessible. Exiting.");
+                        Logger.LogError($"PID {_options.Pid} does not exist or is not accessible. Exiting.");
                         Exit(Resources.AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE, 1);
                     }
 
-                    Logger.LogInfo($"Bound to target process while also using PowerToys settings: {pid}");
+                    Logger.LogInfo($"Bound to target process while also using PowerToys settings: {_options.Pid}");
                     WaitForBoundProcess();
                 }
             }
-            else if (pid != 0 || useParentPid)
+            else if (_options.Pid != 0 || _options.UseParentPid)
             {
-                HandleProcessScopedKeepAwake(pid, useParentPid, displayOn);
+                HandleProcessScopedKeepAwake(_options.Pid, _options.UseParentPid, _options.DisplayOn);
             }
             else
             {
                 // Date-based binding takes precedence over timed configuration, so we want to
                 // check for that first.
-                if (!string.IsNullOrWhiteSpace(expireAt))
+                if (!string.IsNullOrWhiteSpace(_options.ExpireAt))
                 {
                     try
                     {
-                        DateTimeOffset expirationDateTime = DateTimeOffset.Parse(expireAt, CultureInfo.CurrentCulture);
+                        DateTimeOffset expirationDateTime = DateTimeOffset.Parse(_options.ExpireAt, CultureInfo.CurrentCulture);
                         Logger.LogInfo($"Operating in thread ID {Environment.CurrentManagedThreadId}.");
-                        Manager.SetExpirableKeepAwake(expirationDateTime, displayOn);
+                        Manager.SetExpirableKeepAwake(expirationDateTime, _options.DisplayOn);
                     }
                     catch (Exception ex)
                     {
-                        Logger.LogError($"Could not parse date string {expireAt} into a DateTimeOffset object.");
+                        Logger.LogError($"Could not parse date string {_options.ExpireAt} into a DateTimeOffset object.");
                         Logger.LogError(ex.Message);
                     }
                 }
                 else
                 {
-                    AwakeMode mode = timeLimit <= 0 ? AwakeMode.INDEFINITE : AwakeMode.TIMED;
+                    AwakeMode mode = _options.TimeLimit <= 0 ? AwakeMode.INDEFINITE : AwakeMode.TIMED;
 
                     if (mode == AwakeMode.INDEFINITE)
                     {
-                        Manager.SetIndefiniteKeepAwake(displayOn);
+                        Manager.SetIndefiniteKeepAwake(_options.DisplayOn);
                     }
                     else
                     {
-                        Manager.SetTimedKeepAwake(timeLimit, displayOn);
+                        Manager.SetTimedKeepAwake(_options.TimeLimit, _options.DisplayOn);
                     }
                 }
             }
