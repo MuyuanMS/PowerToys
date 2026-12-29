@@ -5,11 +5,9 @@
 using System;
 using System.CommandLine;
 using System.CommandLine.Parsing;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
@@ -20,7 +18,6 @@ using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Properties;
 using Awake.Telemetry;
-using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
@@ -40,8 +37,6 @@ namespace Awake
 
         private static int Main(string[] args)
         {
-            Logger.InitializeLogger(Path.Combine("\\", Core.Constants.AppName, "Logs"));
-
             var rootCommand = BuildRootCommand();
 
             Bridge.AttachConsole(Core.Native.Constants.ATTACH_PARENT_PROCESS);
@@ -68,18 +63,7 @@ namespace Awake
 
             using Mutex? instance = AcquireInstance();
 
-            try
-            {
-                string appLanguage = LanguageHelper.LoadLanguage();
-                if (!string.IsNullOrEmpty(appLanguage))
-                {
-                    Thread.CurrentThread.CurrentUICulture = new CultureInfo(appLanguage);
-                }
-            }
-            catch (CultureNotFoundException ex)
-            {
-                Logger.LogError("CultureNotFoundException: " + ex.Message);
-            }
+            LoadLanguage();
 
             AppDomain.CurrentDomain.UnhandledException += AwakeUnhandledExceptionCatcher;
 
@@ -98,7 +82,7 @@ namespace Awake
                 else
                 {
                     Logger.LogInfo($"Launching {Core.Constants.AppName}...");
-                    Logger.LogInfo(FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion);
+                    Logger.LogInfo(Core.Constants.Version);
                     Logger.LogInfo($"Build: {Core.Constants.BuildId}");
                     Logger.LogInfo($"OS: {Environment.OSVersion}");
                     Logger.LogInfo($"OS Build: {Manager.GetOperatingSystemBuild()}");
@@ -107,6 +91,8 @@ namespace Awake
                     // system power capabilities and aggregate them in the log.
                     Bridge.GetPwrCapabilities(out _powerCapabilities);
                     Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, AwakeJsonContext.Default.SystemPowerCapabilities));
+
+                    Logger.DeleteOldLogs();
 
                     MessageLoop.CreateWindow();
                     int result = parseResult.Invoke();
@@ -122,6 +108,31 @@ namespace Awake
                     _etwTrace.Dispose();
                     return result;
                 }
+            }
+        }
+
+        // The language chosen in the PowerToys settings. Without one, Awake speaks the language of Windows.
+        private static void LoadLanguage()
+        {
+            string file = Path.Combine(Core.Constants.PowerToysFolder, "language.json");
+
+            if (!File.Exists(file))
+            {
+                return;
+            }
+
+            try
+            {
+                using JsonDocument settings = JsonDocument.Parse(File.ReadAllText(file));
+
+                if (settings.RootElement.GetProperty("language").GetString() is { Length: > 0 } language)
+                {
+                    CultureInfo.CurrentUICulture = new CultureInfo(language);
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.LogError($"Could not use the language in {file}.", e);
             }
         }
 
@@ -272,7 +283,6 @@ namespace Awake
             if (e.ExceptionObject is Exception exception)
             {
                 Logger.LogError(exception.ToString());
-                Logger.LogError(exception.StackTrace);
             }
         }
 
@@ -337,7 +347,7 @@ namespace Awake
             Logger.LogInfo($"The value for --expire-at is: {expireAt}");
             Logger.LogInfo($"The value for --use-parent-pid is: {useParentPid}");
 
-            _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, PowerToys.Interop.Constants.AwakeExitEvent());
+            _exitEventHandle = new EventWaitHandle(false, EventResetMode.ManualReset, Core.Constants.ExitEventName);
             MessageLoop.WaitFor(_exitEventHandle.SafeWaitHandle.DangerousGetHandle(), () => MessageLoop.Stop("the exit event was set"));
 
             Manager.Settings.KeepDisplayOn = displayOn;
