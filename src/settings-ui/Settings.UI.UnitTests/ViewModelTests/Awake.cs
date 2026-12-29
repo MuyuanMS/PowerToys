@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -13,10 +14,12 @@ namespace ViewModelTests
     [TestClass]
     public class Awake
     {
+        private static readonly string[] DefaultTrayTimes = ["30 minutes", "1 hour", "2 hours"];
+
         [TestMethod]
         public void NewSettingsRefreshTheEndDateAndTime()
         {
-            var viewModel = new AwakeViewModel { ModuleSettings = new AwakeSettings() };
+            var viewModel = CreateViewModel(new AwakeSettings());
             var refreshed = new List<string>();
             viewModel.PropertyChanged += (sender, e) => refreshed.Add(e.PropertyName);
 
@@ -32,7 +35,7 @@ namespace ViewModelTests
         public void AnIntervalBeginsWhenItIsChosenOrChanged()
         {
             var settings = new AwakeSettings();
-            var viewModel = new AwakeViewModel { ModuleSettings = settings };
+            var viewModel = CreateViewModel(settings);
 
             viewModel.Mode = AwakeMode.TIMED;
             Assert.IsNotNull(settings.Properties.IntervalStartDateTime);
@@ -51,5 +54,40 @@ namespace ViewModelTests
             viewModel.Mode = AwakeMode.INDEFINITE;
             Assert.IsNull(settings.Properties.IntervalStartDateTime);
         }
+
+        [TestMethod]
+        public void TrayTimes_StartWithTheOnesAwakeOffers()
+        {
+            var settings = new AwakeSettings();
+            var viewModel = CreateViewModel(settings);
+            CollectionAssert.AreEqual(DefaultTrayTimes, viewModel.TrayTimeNames.ToArray());
+            Assert.IsEmpty(settings.Properties.CustomTrayTimes);
+
+            viewModel.AddTrayTime(1, 1);
+            viewModel.AddTrayTime(0, 0);
+            viewModel.RemoveTrayTime("2 hours");
+
+            string[] expectedNames = ["30 minutes", "1 hour", "1 hour 1 minute"];
+            uint[] expectedSeconds = [1800, 3600, 3660];
+            CollectionAssert.AreEqual(expectedNames, viewModel.TrayTimeNames.ToArray());
+            CollectionAssert.AreEqual(expectedNames, settings.Properties.CustomTrayTimes.Keys);
+            CollectionAssert.AreEqual(expectedSeconds, settings.Properties.CustomTrayTimes.Values);
+        }
+
+        [TestMethod]
+        public void TrayTimes_AreTheOnesAwakeOffersWhenNoneIsLeft()
+        {
+            var settings = new AwakeSettings { Properties = { CustomTrayTimes = { ["Lunch"] = 2700 } } };
+            var viewModel = CreateViewModel(settings);
+            Assert.AreEqual("Lunch", viewModel.TrayTimeNames.Single());
+
+            viewModel.RemoveTrayTime("Lunch");
+            CollectionAssert.AreEqual(DefaultTrayTimes, viewModel.TrayTimeNames.ToArray());
+            Assert.IsEmpty(settings.Properties.CustomTrayTimes);
+        }
+
+        // "Awake_Hours" is "{0} hours" here.
+        private static AwakeViewModel CreateViewModel(AwakeSettings settings) =>
+            new(name => name.Replace("Awake_", "{0} ").ToLowerInvariant()) { ModuleSettings = settings };
     }
 }
