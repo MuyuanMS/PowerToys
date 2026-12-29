@@ -127,7 +127,7 @@ namespace Awake
             {
                 MessageLoop.CreateWindow();
                 KeepAwake(options, processId);
-                ShowInConsole();
+                ShowInConsole(openWindow: processId == 0 && !options.GetValue(CommandLine.NoConsole));
                 ReportCommand(isSuccessful: true);
                 LogSystemInformation();
                 Logger.DeleteOldLogs();
@@ -187,9 +187,9 @@ namespace Awake
             }
         }
 
-        private static void ShowInConsole()
+        private static void ShowInConsole(bool openWindow)
         {
-            if (Manager.BoundProcessId == 0)
+            if (openWindow)
             {
                 ConsoleView.Open();
             }
