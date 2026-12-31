@@ -167,6 +167,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             _dispatcherQueue.TryEnqueue(() => LoadSettings(_generalSettingsRepository, _moduleSettingsRepository));
         }
 
+        private void ScheduleSwitch_Toggled(object sender, RoutedEventArgs e)
+        {
+            AwakeScheduleSettingsExpander.IsExpanded = ((ToggleSwitch)sender).IsOn;
+        }
+
         private void AddTrayTime_Click(object sender, RoutedEventArgs e)
         {
             ViewModel.AddTrayTime(NewTrayTimeHours.Value, NewTrayTimeMinutes.Value);

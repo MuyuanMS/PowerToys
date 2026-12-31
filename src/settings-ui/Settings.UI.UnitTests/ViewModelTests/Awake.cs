@@ -88,6 +88,42 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void TheScheduleIsSaved()
+        {
+            var settings = new AwakeSettings();
+            var viewModel = CreateViewModel(settings);
+            string[] weekend = ["Saturday", "Sunday"];
+            CollectionAssert.AreEquivalent(weekend, viewModel.ScheduleDays.Where(day => !day.IsOn).Select(day => day.Name).ToArray());
+
+            viewModel.UseSchedule = true;
+            viewModel.ScheduleStart = new TimeSpan(22, 30, 0);
+            viewModel.ScheduleEnd = new TimeSpan(6, 0, 0);
+            foreach (AwakeScheduleDay day in viewModel.ScheduleDays)
+            {
+                day.IsOn = day.Name == "Sunday";
+            }
+
+            AwakeProperties saved = ((AwakeSettings)settings.Clone()).Properties;
+            Assert.AreEqual((true, 1350u, 360u, AwakeDays.SUNDAY), (saved.UseSchedule, saved.ScheduleStart, saved.ScheduleEnd, saved.ScheduleDays));
+        }
+
+        [TestMethod]
+        public void NewSettingsRefreshTheDays()
+        {
+            var viewModel = CreateViewModel(new AwakeSettings());
+            var refreshed = new List<string>();
+            foreach (AwakeScheduleDay day in viewModel.ScheduleDays)
+            {
+                day.PropertyChanged += (sender, e) => refreshed.Add(day.Name);
+            }
+
+            viewModel.ModuleSettings = new AwakeSettings { Properties = { ScheduleDays = AwakeDays.SATURDAY } };
+
+            Assert.HasCount(7, refreshed);
+            Assert.AreEqual("Saturday", viewModel.ScheduleDays.Single(day => day.IsOn).Name);
+        }
+
+        [TestMethod]
         public void TheShortcutCanBeChangedAndTakenAway()
         {
             var settings = new AwakeSettings();
