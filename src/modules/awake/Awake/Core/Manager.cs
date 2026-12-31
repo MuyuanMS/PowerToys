@@ -827,17 +827,24 @@ namespace Awake.Core
                 Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), arguments) { CreateNoWindow = true });
         }
 
-        private static void ShowState()
+        /// <summary>
+        /// Gets the picture for the tray icon while Awake is on. Its badge is gold if the screen stays on as well.
+        /// </summary>
+        internal static string GetImage(AwakeMode mode, bool keepsScreenOn)
         {
-            string image = Settings.Mode switch
+            string image = mode switch
             {
-                _ when IsPaused => "disabled",
-                AwakeMode.INDEFINITE or AwakeMode.APP => "indefinite",
                 AwakeMode.TIMED => "timed",
                 AwakeMode.EXPIRABLE => "expirable",
-                _ => "disabled",
+                _ => "indefinite",
             };
 
+            return keepsScreenOn ? $"{image}-screen-on" : image;
+        }
+
+        private static void ShowState()
+        {
+            string image = IsWorking ? GetImage(Settings.Mode, KeepsScreenOn) : "disabled";
             string tooltip = $"{Constants.FullAppName}\n{State}";
 
             if (IsWorking)
