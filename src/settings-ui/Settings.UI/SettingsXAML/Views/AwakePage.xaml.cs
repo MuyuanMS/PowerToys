@@ -46,9 +46,14 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
             // The repository outlives the page, which would never be freed while it listens.
             _moduleSettingsRepository.SettingsChanged += OnSettingsChanged;
-            Unloaded += (s, e) => _moduleSettingsRepository.SettingsChanged -= OnSettingsChanged;
+            Unloaded += (s, e) =>
+            {
+                _moduleSettingsRepository.SettingsChanged -= OnSettingsChanged;
+                ViewModel.Dispose();
+            };
 
             InitializeComponent();
+            Loaded += (s, e) => ViewModel.OnPageLoaded();
         }
 
         /// <summary>
