@@ -115,12 +115,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     ModuleSettings.Properties.Mode = value;
                     ModuleSettings.Properties.IntervalStartDateTime = value == AwakeMode.TIMED ? DateTimeOffset.Now : null;
 
-                    if (value == AwakeMode.TIMED && IntervalMinutes == 0 && IntervalHours == 0)
+                    if (value == AwakeMode.TIMED)
                     {
-                        // Handle the special case where both hours and minutes are zero.
-                        // Otherwise, this will reset to passive very quickly in the UI.
-                        ModuleSettings.Properties.IntervalMinutes = 1;
-                        OnPropertyChanged(nameof(IntervalMinutes));
+                        EnsureInterval();
                     }
                     else if (value == AwakeMode.EXPIRABLE && ExpirationDateTime <= DateTimeOffset.Now)
                     {
@@ -128,11 +125,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         // let's make sure that every time it's enabled from the settings UI, it's
                         // five (5) minutes into the future.
                         ExpirationDateTime = DateTimeOffset.Now.AddMinutes(5);
-
-                        // The expiration date/time is updated and will send the notification
-                        // but we need to do this manually for the expiration time that is
-                        // bound to the time control on the settings page.
-                        OnPropertyChanged(nameof(ExpirationTime));
                     }
 
                     OnPropertyChanged(nameof(IsTimeConfigurationEnabled));
@@ -165,6 +157,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (ModuleSettings.Properties.AllowDisplayOffWhileLocked != value)
                 {
                     ModuleSettings.Properties.AllowDisplayOffWhileLocked = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
+        public int EndAction
+        {
+            get => (int)ModuleSettings.Properties.EndAction;
+            set
+            {
+                if (ModuleSettings.Properties.EndAction != (AwakeEndAction)value)
+                {
+                    ModuleSettings.Properties.EndAction = (AwakeEndAction)value;
                     NotifyPropertyChanged();
                 }
             }
@@ -205,6 +210,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     ModuleSettings.Properties.IntervalHours = value;
                     ModuleSettings.Properties.IntervalStartDateTime = DateTimeOffset.Now;
+                    EnsureInterval();
                     NotifyPropertyChanged();
                 }
             }
@@ -219,6 +225,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     ModuleSettings.Properties.IntervalMinutes = value;
                     ModuleSettings.Properties.IntervalStartDateTime = DateTimeOffset.Now;
+                    EnsureInterval();
                     NotifyPropertyChanged();
                 }
             }
@@ -231,8 +238,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 if (ModuleSettings.Properties.ExpirationDateTime != value)
                 {
-                    ModuleSettings.Properties.ExpirationDateTime = value;
+                    // With an end in the past, Awake would turn off at once.
+                    DateTimeOffset now = DateTimeOffset.Now;
+                    ModuleSettings.Properties.ExpirationDateTime = value > now ? value : now.AddMinutes(5);
                     NotifyPropertyChanged();
+                    OnPropertyChanged(nameof(ExpirationTime));
                 }
             }
         }
@@ -244,7 +254,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 if (ExpirationDateTime.TimeOfDay != value)
                 {
-                    ExpirationDateTime = new DateTime(ExpirationDateTime.Year, ExpirationDateTime.Month, ExpirationDateTime.Day, value.Hours, value.Minutes, value.Seconds);
+                    // A time that has passed today is meant for tomorrow.
+                    DateTime end = ExpirationDateTime.Date + value;
+                    ExpirationDateTime = end > DateTime.Now ? end : DateTime.Today.AddDays(1) + value;
                 }
             }
         }
@@ -318,6 +330,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(Mode));
             OnPropertyChanged(nameof(KeepDisplayOn));
             OnPropertyChanged(nameof(AllowDisplayOffWhileLocked));
+            OnPropertyChanged(nameof(EndAction));
             OnPropertyChanged(nameof(AllowSleepOnBattery));
             OnPropertyChanged(nameof(TurnOffAtRestart));
             OnPropertyChanged(nameof(IntervalHours));
@@ -327,6 +340,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(ShowTrayIcon));
             OnPropertyChanged(nameof(ToggleOnLeftClick));
             RefreshTrayTimes();
+        }
+
+        // Without any time, the interval would be over at once.
+        private void EnsureInterval()
+        {
+            if (IntervalMinutes == 0 && IntervalHours == 0)
+            {
+                ModuleSettings.Properties.IntervalMinutes = 1;
+                OnPropertyChanged(nameof(IntervalMinutes));
+            }
         }
 
         private void SetTrayTimes(IEnumerable<KeyValuePair<string, uint>> times)
