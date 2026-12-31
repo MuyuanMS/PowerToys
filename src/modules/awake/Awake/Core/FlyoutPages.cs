@@ -9,6 +9,7 @@ using System.Linq;
 using Awake.Core.Models;
 using Awake.Core.Native.User32;
 using Awake.Properties;
+using Microsoft.PowerToys.Settings.UI.Library;
 
 using static Awake.Core.Native.Constants;
 
@@ -134,7 +135,7 @@ internal static class FlyoutPages
 
     private static IEnumerable<FlyoutItem> GetTimePage(string title, TimeWheel[] wheels, TimeSpan time, DateTimeOffset end)
     {
-        string text = DescribeEnd(end);
+        string text = DescribeEnd(end, Manager.GetEndAction(end, skipped: Schedule.GetEnd(Manager.Settings, DateTimeOffset.Now)));
         int bottom = GetHeight() - Edge;
 
         // There is one row in the middle, so their number is odd.
@@ -208,18 +209,21 @@ internal static class FlyoutPages
     internal static float GetLight(double share) => 2 * (float)Math.Round(200 * Math.Sqrt(0.03 + (0.97 * Math.Clamp(share, 0, 1))));
 
     /// <summary>
-    /// Says in a few words what happens at a time. The day is only there when it is not today.
+    /// Says in a few words what happens at a time.
     /// </summary>
-    internal static string DescribeEnd(DateTimeOffset end)
+    internal static string DescribeEnd(DateTimeOffset end, AwakeEndAction action) => $"{GetChoice(action).Text ?? Resources.AWAKE_TRAY_UNTIL} {DescribeTime(end)}";
+
+    // The day is only there when it is not today.
+    private static string DescribeTime(DateTimeOffset moment)
     {
-        DateTime time = end.LocalDateTime;
+        DateTime time = moment.LocalDateTime;
         int days = (time.Date - DateTime.Today).Days;
         string day = days == 0 ? string.Empty : days < 7 ? $"{time:ddd} " : $"{time:M}, ";
-        return $"{GetEndAction().Text ?? Resources.AWAKE_TRAY_UNTIL} {day}{time:t}";
+        return $"{day}{time:t}";
     }
 
     // Empty if Awake only lets the computer sleep again.
-    private static Choice GetEndAction() => Manager.Choices[1][0].Choices.Skip(1).FirstOrDefault(action => action.IsChecked == true);
+    private static Choice GetChoice(AwakeEndAction action) => action == AwakeEndAction.NONE ? default : Manager.Choices[1][0].Choices[(int)action];
 
     // The state with what ends it, and the large sign below.
     private static (FlyoutItem Status, FlyoutItem Sign) GetState()
@@ -229,7 +233,8 @@ internal static class FlyoutPages
 
         if (!Manager.IsOn)
         {
-            return (status with { Text = Resources.AWAKE_SCREEN_OFF }, sign with { Icon = '\uE708' });
+            string? next = Manager.NextStart is DateTimeOffset start ? $"{Resources.AWAKE_TRAY_UNTIL} {DescribeTime(start)}" : null;
+            return (status with { Text = Resources.AWAKE_SCREEN_OFF, Detail = next }, sign with { Icon = '\uE708' });
         }
 
         TimeSpan? remaining = Manager.Remaining;
@@ -247,13 +252,13 @@ internal static class FlyoutPages
 
         if (remaining != null)
         {
-            string end = DescribeEnd(DateTimeOffset.Now + remaining.Value);
-            return (status with { Detail = end, Icon = Style.GetIcon(GetEndAction().Command) }, sign);
+            string end = DescribeEnd(DateTimeOffset.Now + remaining.Value, Manager.EndAction);
+            return (status with { Detail = end, Icon = Style.GetIcon(GetChoice(Manager.EndAction).Command) }, sign);
         }
 
         if (Manager.App is RunningApp app)
         {
-            status = status with { Detail = Manager.AddEndAction(Resources.AWAKE_FLYOUT_APP_CLOSED), Icon = Style.GetIcon(GetEndAction().Command), Name = Manager.State };
+            status = status with { Detail = Manager.AddEndAction(Resources.AWAKE_FLYOUT_APP_CLOSED), Icon = Style.GetIcon(GetChoice(Manager.EndAction).Command), Name = Manager.State };
             sign = sign with { Look = FlyoutLook.App, Text = app.Name, Icon = '\uECAA', Image = app.LargeIcon };
         }
         else if (Manager.IsBoundByUser)
