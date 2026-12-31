@@ -35,7 +35,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
-            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString);
+            ViewModel = new AwakeViewModel(ResourceLoaderInstance.ResourceLoader.GetString)
+            {
+                IsIndefiniteModeAllowed = GPOWrapper.GetAllowedAwakeIndefiniteModeValue() != GpoRuleConfigured.Disabled,
+                IsKeepScreenOnAllowed = GPOWrapper.GetAllowedAwakeKeepScreenOnValue() != GpoRuleConfigured.Disabled,
+            };
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 
             _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
