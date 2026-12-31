@@ -29,6 +29,21 @@ internal static class FlyoutPages
     internal const uint Start = 0x2000;
 
     /// <summary>
+    /// The command that shows the running apps.
+    /// </summary>
+    internal const uint ShowApps = 0x2001;
+
+    /// <summary>
+    /// The command that shows more of the running apps.
+    /// </summary>
+    internal const uint ShowMoreApps = 0x2002;
+
+    /// <summary>
+    /// The command for the first of the running apps. The others follow.
+    /// </summary>
+    internal const uint FirstApp = 0x4000;
+
+    /// <summary>
     /// The height of a toggle without the text below.
     /// </summary>
     internal const int ToggleButtonHeight = 48;
@@ -73,6 +88,8 @@ internal static class FlyoutPages
         yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_DURATION, (uint)timed.Command, Style.GetIcon(timed.Command), isCustom);
         y += RowHeight + Gap;
         yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_TIME_OF_DAY, (uint)expirable.Command, Style.GetIcon(expirable.Command), expirable.IsChecked == true);
+        y += RowHeight + Gap;
+        yield return new(FlyoutLook.Link, Place(Edge, y, InnerWidth, RowHeight), Manager.App?.Name ?? Resources.AWAKE_FLYOUT_APPS, ShowApps, '\uE71D', Manager.App != null, Image: Manager.App?.Icon ?? 0);
         y += RowHeight + Gap;
 
         foreach (Choice choice in groups[1].Where(choice => !choice.IsSwitch))
@@ -144,6 +161,37 @@ internal static class FlyoutPages
     }
 
     /// <summary>
+    /// Gets how many apps there is room for, besides the row that leads to more.
+    /// </summary>
+    internal static int GetAppsPerPage() => ((GetHeight() - 64 - Gap) / (RowHeight + Gap)) - 1;
+
+    internal static IEnumerable<FlyoutItem> GetAppsPage(IReadOnlyCollection<RunningApp> apps, int first)
+    {
+        foreach (FlyoutItem item in GetTop(Resources.AWAKE_FLYOUT_APPS))
+        {
+            yield return item;
+        }
+
+        if (apps.Count == 0)
+        {
+            yield return new(FlyoutLook.Text, Place(Edge, 64, InnerWidth, 36), Resources.AWAKE_FLYOUT_NO_APPS);
+        }
+
+        int y = 64, count = GetAppsPerPage();
+
+        foreach ((int index, RunningApp app) in apps.Index().Skip(first).Take(count))
+        {
+            yield return new(FlyoutLook.Row, Place(Edge, y, InnerWidth, RowHeight), app.Name, FirstApp + (uint)index, '\uECAA', Image: app.Icon);
+            y += RowHeight + Gap;
+        }
+
+        if (apps.Count > count)
+        {
+            yield return new(FlyoutLook.Link, Place(Edge, 64 + (count * (RowHeight + Gap)), InnerWidth, RowHeight), Resources.AWAKE_FLYOUT_MORE, ShowMoreApps, '\uE712');
+        }
+    }
+
+    /// <summary>
     /// Takes a number and its unit apart. Not every language has a space between them. Any other text is a unit without a number.
     /// </summary>
     internal static (string Number, string Unit) SplitNumber(string text)
@@ -201,6 +249,19 @@ internal static class FlyoutPages
         {
             string end = DescribeEnd(DateTimeOffset.Now + remaining.Value);
             return (status with { Detail = end, Icon = Style.GetIcon(GetEndAction().Command) }, sign);
+        }
+
+        if (Manager.App is RunningApp app)
+        {
+            status = status with { Detail = Manager.AddEndAction(Resources.AWAKE_FLYOUT_APP_CLOSED), Icon = Style.GetIcon(GetEndAction().Command), Name = Manager.State };
+            sign = sign with { Look = FlyoutLook.App, Text = app.Name, Icon = '\uECAA', Image = app.LargeIcon };
+        }
+        else if (Manager.IsBoundByUser)
+        {
+            // Awake exits with that process, so nothing else happens then.
+            string process = $"PID {Manager.BoundProcessId}";
+            status = status with { Detail = Resources.AWAKE_FLYOUT_APP_CLOSED, Name = Manager.Format(Resources.AWAKE_WHILE_APP_RUNS, process) };
+            sign = sign with { Look = FlyoutLook.App, Text = process, Icon = '\uECAA' };
         }
 
         return (status, sign);
