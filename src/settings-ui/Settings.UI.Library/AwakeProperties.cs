@@ -89,6 +89,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [CmdConfigureIgnore]
         public DateTimeOffset? ScheduleSkippedUntil { get; set; }
 
+        /// <summary>
+        /// Gets or sets the apps that turn Awake on while they run, by the names of their files.
+        /// </summary>
+        [JsonPropertyName("apps")]
+        [CmdConfigureIgnore]
+        public List<string> Apps { get; set; } = [];
+
         [JsonPropertyName("showTrayIcon")]
         public bool ShowTrayIcon { get; set; }
 
