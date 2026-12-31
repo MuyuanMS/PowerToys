@@ -32,6 +32,28 @@ public class FlyoutPagesTests
         Assert.AreEqual(expected, GetDurationPage(minutes).Single(item => item.Look == FlyoutLook.AccentButton).IsEnabled);
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(50)]
+    public void AppsPage_ItemsLieSideBySide(int count) => AssertItemsLieSideBySide([.. FlyoutPages.GetAppsPage(GetApps(count), 0)]);
+
+    [TestMethod]
+    public void AppsPage_OffersMoreWhenNotAllFit()
+    {
+        int count = FlyoutPages.GetAppsPerPage();
+
+        Assert.AreEqual((count, "App 0", false), Show(count, 0));
+        Assert.AreEqual((count, "App 0", true), Show(count + 2, 0));
+        Assert.AreEqual((2, $"App {count}", true), Show(count + 2, count));
+
+        static (int Count, string First, bool HasMore) Show(int count, int first)
+        {
+            FlyoutItem[] items = [.. FlyoutPages.GetAppsPage(GetApps(count), first)];
+            FlyoutItem[] apps = [.. items.Where(item => item.Command >= FlyoutPages.FirstApp)];
+            return (apps.Length, apps[0].Text, items.Any(item => item.Command == FlyoutPages.ShowMoreApps));
+        }
+    }
+
+    [TestMethod]
     [DataRow(1, 400)]
     [DataRow(0.5, 288)]
     [DataRow(0, 70)]
@@ -58,6 +80,8 @@ public class FlyoutPagesTests
         Assert.AreEqual((number, unit), FlyoutPages.SplitNumber(text));
 
     private static IEnumerable<FlyoutItem> GetDurationPage(int minutes) => FlyoutPages.GetDurationPage(TimeWheel.ForDuration, TimeSpan.FromMinutes(minutes));
+
+    private static RunningApp[] GetApps(int count) => [.. Enumerable.Range(0, count).Select(index => new RunningApp(0, $"App {index}", string.Empty, 0, 0))];
 
     // The first page decides how large the flyout is.
     private static void AssertItemsLieSideBySide(FlyoutItem[] items)
