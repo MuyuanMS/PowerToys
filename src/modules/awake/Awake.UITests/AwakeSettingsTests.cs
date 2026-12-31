@@ -155,6 +155,33 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ScheduleTurnsAwakeOnAndOff()
+    {
+        // Whole days, so that it is never too early or too late for this test.
+        AwakeUi.UpdateProperties(properties =>
+        {
+            properties["scheduleStart"] = 0;
+            properties["scheduleEnd"] = 0;
+            properties["scheduleDays"] = 127;
+        });
+        AwakeUi.SetToggle(ui.Settings.Find<ToggleSwitch>(By.Name("Schedule")), true);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 3, "on by the schedule");
+        AwakeUi.WaitForPowerState(true, false);
+
+        var today = ui.Settings.Find<Button>(By.Name(DateTime.Now.ToString("dddd", CultureInfo.CurrentCulture)));
+        today.Invoke(msPostAction: 0);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "off without this day");
+        AwakeUi.WaitForPowerState(false, false);
+        today.Invoke(msPostAction: 0);
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 3, "on with this day");
+
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+        ui.TrayIcon(name => name.Contains("Off (Until", StringComparison.Ordinal));
+        ShellMenu.Dismiss();
+    }
+
+    [TestMethod]
     public void AwakeCanBeOffAfterSigningIn()
     {
         ui.SelectMode(AwakeUi.Indefinite, 1);
