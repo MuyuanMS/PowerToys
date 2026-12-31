@@ -120,6 +120,10 @@
   <data name="AWAKE_EXIT" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="AWAKE_TURN_SCREEN_OFF" xml:space="preserve">
+    <value>Turn off screen now</value>
+    <comment>In the menu, and as the tooltip of a button. Turns the monitor off at once while the PC stays awake.</comment>
+  </data>
   <data name="AWAKE_SETTINGS" xml:space="preserve">
     <value>Settings</value>
     <comment>In the menu. Opens the settings of Awake in PowerToys.</comment>
@@ -156,7 +160,7 @@
   </data>
   <data name="AWAKE_LID_RISK" xml:space="preserve">
     <value>Your PC can overheat in a bag</value>
-    <comment>Title of a warning, for a laptop that stays on with its lid closed. There is room for about 42 characters in a line.</comment>
+    <comment>Title of a warning, for a laptop that stays on with its lid closed. There is room for about 36 characters in a line.</comment>
   </data>
   <data name="AWAKE_LID_ADVICE" xml:space="preserve">
     <value>Turn Awake off before you pack it</value>
