@@ -43,6 +43,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             {
                 IsIndefiniteModeAllowed = GPOWrapper.GetAllowedAwakeIndefiniteModeValue() != GpoRuleConfigured.Disabled,
                 IsKeepScreenOnAllowed = GPOWrapper.GetAllowedAwakeKeepScreenOnValue() != GpoRuleConfigured.Disabled,
+                CanChangeLidAction = NativeMethods.CanChangeLidAction(),
             };
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 

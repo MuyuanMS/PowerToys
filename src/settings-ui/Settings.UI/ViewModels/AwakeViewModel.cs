@@ -202,9 +202,34 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     ModuleSettings.Properties.AllowSleepOnBattery = value;
                     NotifyPropertyChanged();
+                    OnPropertyChanged(nameof(CanOverheat));
                 }
             }
         }
+
+        /// <summary>
+        /// Gets a value indicating whether the PC has a lid, and no policy says what closing it does.
+        /// </summary>
+        public bool CanChangeLidAction { get; init; }
+
+        public bool KeepAwakeWithLidClosed
+        {
+            get => ModuleSettings.Properties.KeepAwakeWithLidClosed;
+            set
+            {
+                if (ModuleSettings.Properties.KeepAwakeWithLidClosed != value)
+                {
+                    ModuleSettings.Properties.KeepAwakeWithLidClosed = value;
+                    NotifyPropertyChanged();
+                    OnPropertyChanged(nameof(CanOverheat));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the PC can overheat in a bag, where it is on battery power.
+        /// </summary>
+        public bool CanOverheat => IsEnabled && KeepAwakeWithLidClosed && !AllowSleepOnBattery;
 
         public bool TurnOffAtRestart
         {
@@ -409,6 +434,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public void LetSleepOnBattery() => AllowSleepOnBattery = true;
+
         public void RemoveApp(string name)
         {
             SetApps(Apps.Where(app => app != name));
@@ -426,6 +453,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(IsTimeConfigurationEnabled));
             OnPropertyChanged(nameof(IsScreenConfigurationPossibleEnabled));
             OnPropertyChanged(nameof(IsExpirationConfigurationEnabled));
+            OnPropertyChanged(nameof(CanOverheat));
         }
 
         public void RefreshModuleSettings()
@@ -435,6 +463,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             OnPropertyChanged(nameof(AllowDisplayOffWhileLocked));
             OnPropertyChanged(nameof(EndAction));
             OnPropertyChanged(nameof(AllowSleepOnBattery));
+            OnPropertyChanged(nameof(KeepAwakeWithLidClosed));
+            OnPropertyChanged(nameof(CanOverheat));
             OnPropertyChanged(nameof(TurnOffAtRestart));
             OnPropertyChanged(nameof(IntervalHours));
             OnPropertyChanged(nameof(IntervalMinutes));
