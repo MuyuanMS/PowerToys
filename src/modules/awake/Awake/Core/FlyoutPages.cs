@@ -58,6 +58,11 @@ internal static class FlyoutPages
     private const int InnerWidth = Width - (2 * Edge);
 
     /// <summary>
+    /// Gets a value indicating whether the footer has a warning about the lid. Without PowerToys, "Exit" is in its place.
+    /// </summary>
+    internal static bool HasWarning => Manager.IsOwnedByPowerToys && Manager.CanOverheat;
+
+    /// <summary>
     /// Gets the height of the first page, which the others share. Its footer comes after the toggles.
     /// </summary>
     internal static int GetHeight() => GetMainPage().Last(item => item.Look == FlyoutLook.Toggle).Area.Bottom + Gap + FooterHeight;
@@ -101,7 +106,10 @@ internal static class FlyoutPages
         }
 
         y += Gap;
-        Choice[] toggles = [.. groups[1].Where(choice => choice.IsSwitch)];
+
+        // There is room for four. With a fifth, the one that is changed least is only in the menu.
+        Choice[] switches = [.. groups[1].Where(choice => choice.IsSwitch)];
+        Choice[] toggles = [.. switches.Where(choice => switches.Length < 5 || choice.Command != TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED)];
 
         foreach ((int index, Choice choice) in toggles.Index())
         {
@@ -110,11 +118,14 @@ internal static class FlyoutPages
             {
                 TrayCommands.TC_ALLOW_DISPLAY_OFF_LOCKED => (Resources.AWAKE_FLYOUT_LOCKED, choice.Text),
                 TrayCommands.TC_ALLOW_SLEEP_ON_BATTERY => (Resources.AWAKE_FLYOUT_BATTERY, Resources.AWAKE_FLYOUT_BATTERY_HINT),
+                TrayCommands.TC_KEEP_AWAKE_LID_CLOSED => (Resources.AWAKE_FLYOUT_LID, Resources.AWAKE_FLYOUT_LID_HINT),
                 TrayCommands.TC_OFF_AT_RESTART => (Resources.AWAKE_FLYOUT_RESTART, Resources.AWAKE_FLYOUT_RESTART_HINT),
                 _ => (choice.Text, null),
             };
 
-            yield return new(FlyoutLook.Toggle, PlaceInGrid(index, toggles.Length, y, ToggleHeight), text, (uint)choice.Command, Style.GetIcon(choice.Command), choice.IsChecked, choice.IsEnabled, Name: choice.Text, Hint: hint);
+            // Screen readers say what can happen before somebody turns it on.
+            string name = choice.Command == TrayCommands.TC_KEEP_AWAKE_LID_CLOSED && !Manager.Settings.AllowSleepOnBattery ? $"{choice.Text}: {Resources.AWAKE_LID_RISK}" : choice.Text;
+            yield return new(FlyoutLook.Toggle, PlaceInGrid(index, toggles.Length, y, ToggleHeight), text, (uint)choice.Command, Style.GetIcon(choice.Command), choice.IsChecked, choice.IsEnabled, Name: name, Hint: hint);
         }
 
         y += ToggleHeight + Gap;
@@ -124,6 +135,14 @@ internal static class FlyoutPages
             yield return choice.Command == TrayCommands.TC_EXIT
                 ? new(FlyoutLook.Button, Place(Edge, y + 8, 96, 32), choice.Text, (uint)choice.Command)
                 : new(FlyoutLook.Icon, Place(Width - Gap - 40, y + 4, 40, 40), choice.Text, (uint)choice.Command, Style.GetIcon(choice.Command));
+        }
+
+        if (Lid.IsPresent && Manager.IsOwnedByPowerToys)
+        {
+            // It is there all the time, because anything new on the page would take the focus from what was just pressed.
+            // The arrow keys stop at a text, so it comes after the buttons.
+            string warning = HasWarning ? $"{Resources.AWAKE_LID_RISK}\n{Resources.AWAKE_LID_ADVICE}" : string.Empty;
+            yield return new(FlyoutLook.Warning, Place(Edge, y, InnerWidth - 40, FooterHeight), warning, Icon: Manager.IsOn ? '\uE814' : '\uE7BA');
         }
     }
 

@@ -28,6 +28,12 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         {
             Rect footer = area with { Top = area.Bottom - style.ToPixels(FlyoutPages.FooterHeight) };
             canvas.Fill(area with { Bottom = footer.Top }, style.Layer);
+
+            if (FlyoutPages.HasWarning && Manager.IsOn)
+            {
+                canvas.Fill(footer, style.CautionFill);
+            }
+
             canvas.Fill(footer with { Bottom = footer.Top + style.Line }, style.Divider);
             DrawSky(area with { Bottom = area.Top + style.ToPixels(FlyoutPages.HeaderHeight) }, light.X, light.Y);
         }
@@ -130,6 +136,10 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
             case FlyoutLook.Row or FlyoutLook.Link:
                 DrawBox();
                 DrawRowText(item, area, text);
+                break;
+
+            case FlyoutLook.Warning when item.Text.Length > 0:
+                DrawRowText(item, area, Manager.IsOn ? text : style.SecondaryText);
                 break;
 
             case FlyoutLook.Toggle:
@@ -304,10 +314,10 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
 
     private void DrawRowText(FlyoutItem item, Rect area, uint color)
     {
-        bool isLink = item.Look == FlyoutLook.Link;
+        bool isLink = item.Look == FlyoutLook.Link, isWarning = item.Look == FlyoutLook.Warning;
         Rect textArea = area with { Left = area.Left + style.ToPixels(44), Right = area.Right - style.ToPixels(isLink ? 40 : 12) };
 
-        DrawIcon(item, area with { Right = area.Left + style.ToPixels(44) }, 16, style.IconFont, color);
+        DrawIcon(item, area with { Right = area.Left + style.ToPixels(44) }, 16, style.IconFont, isWarning && Manager.IsOn ? style.Caution : color);
 
         if (isLink)
         {
@@ -322,7 +332,7 @@ internal sealed class FlyoutPainter(Style style, Canvas canvas)
         }
         else
         {
-            canvas.WriteLines(item.Text, textArea, style.TextFont, color, DT_VCENTER);
+            canvas.WriteLines(item.Text, textArea, isWarning ? style.SmallFont : style.TextFont, color, DT_VCENTER);
         }
     }
 

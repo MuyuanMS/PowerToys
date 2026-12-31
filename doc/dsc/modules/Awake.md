@@ -80,6 +80,15 @@ Controls whether Awake lets the computer sleep while it runs on battery power.
 **Description:** When `true`, Awake goes on with its `mode` as soon as the
 computer is plugged in again.
 
+### keepAwakeWithLidClosed
+
+Controls whether a laptop stays awake when its lid is closed.
+
+**Type:** boolean  
+**Default:** `false`  
+**Description:** When `true`, closing the lid does nothing while Awake keeps
+the computer awake. Afterwards it does what the power plan says.
+
 ### turnOffAtRestart
 
 Controls whether Awake is off after you restart Windows or sign out.

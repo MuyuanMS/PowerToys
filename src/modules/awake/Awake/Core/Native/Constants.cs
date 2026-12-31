@@ -48,6 +48,7 @@ namespace Awake.Core.Native
         internal const int PBT_APMRESUMEAUTOMATIC = 0x0012;
         internal const int PBT_APMRESUMESUSPEND = 0x0007;
         internal const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
+        internal const int PBT_POWERSETTINGCHANGE = 0x8013;
 
         // Power Status
         internal const byte AC_LINE_OFFLINE = 0x00;
@@ -170,6 +171,7 @@ namespace Awake.Core.Native
         internal const int NIF_MESSAGE = 0x00000001;
         internal const int NIF_TIP = 0x00000004;
         internal const uint NIF_INFO = 0x00000010;
+        internal const uint NIIF_WARNING = 0x00000002;
         internal const int NIF_SHOWTIP = 0x00000080;
         internal const int NIM_ADD = 0x00000000;
         internal const int NIM_DELETE = 0x00000002;
@@ -271,5 +273,11 @@ namespace Awake.Core.Native
 
         // Attach Console
         internal const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;
+
+        // Power Settings
+        internal const int ERROR_FILE_NOT_FOUND = 2;
+        internal static readonly System.Guid GUID_ACTIVE_POWERSCHEME = new("31F9F286-5084-42FE-B720-2B0264993763");
+        internal static readonly System.Guid GUID_SYSTEM_BUTTON_SUBGROUP = new("4F971E89-EEBD-4455-A8DE-9E59040E7347");
+        internal static readonly System.Guid GUID_LIDCLOSE_ACTION = new("5CA83367-6E45-459F-A27B-476B1D01C936");
     }
 }

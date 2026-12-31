@@ -217,7 +217,7 @@ internal static unsafe class MessageLoop
                 Manager.OnTimeChanged();
                 break;
 
-            case WM_POWERBROADCAST when (uint)wParam is PBT_APMRESUMEAUTOMATIC or PBT_APMRESUMESUSPEND or PBT_APMPOWERSTATUSCHANGE:
+            case WM_POWERBROADCAST when (uint)wParam is PBT_APMRESUMEAUTOMATIC or PBT_APMRESUMESUSPEND or PBT_APMPOWERSTATUSCHANGE or PBT_POWERSETTINGCHANGE:
                 Manager.ReapplyAwakeState();
                 break;
 
@@ -238,6 +238,11 @@ internal static unsafe class MessageLoop
             case WM_ENDSESSION when wParam != 0 && (lParam & ENDSESSION_CLOSEAPP) != 0:
                 Stop("the window was closed");
                 return 0;
+
+            case WM_ENDSESSION when wParam != 0:
+                // Windows ends Awake after this, and every user of the computer shares the power plan.
+                Lid.Ignore(false);
+                break;
 
             default:
                 if (message == _taskbarCreatedMessage)

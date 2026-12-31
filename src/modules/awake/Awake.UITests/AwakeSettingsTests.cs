@@ -222,6 +222,23 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ClosingTheLidDoesNothingWhileAwakeIsOn()
+    {
+        const string LidAction = "/qh SCHEME_CURRENT SUB_BUTTONS LIDACTION";
+        var original = AwakeUi.ReadPowerPlan(LidAction);
+
+        // Settings has a switch for this only on a PC with a lid.
+        AwakeUi.UpdateProperties(properties => properties["keepAwakeWithLidClosed"] = true);
+        ui.SelectMode(AwakeUi.Indefinite, 1);
+        AwakeUi.WaitForPowerState(true, false);
+        Assert.AreNotEqual(original, AwakeUi.ReadPowerPlan(LidAction), "Closing the lid still does something.");
+
+        ui.SelectMode(AwakeUi.Passive, 0);
+        AwakeUi.WaitForPowerState(false, false);
+        Assert.AreEqual(original, AwakeUi.ReadPowerPlan(LidAction), "Awake did not put back what closing the lid does.");
+    }
+
+    [TestMethod]
     public void AwakeCanBeOffAfterSigningIn()
     {
         ui.SelectMode(AwakeUi.Indefinite, 1);

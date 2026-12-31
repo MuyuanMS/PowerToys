@@ -91,6 +91,17 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
 
         internal static extern bool SystemParametersInfo(int uiAction, int uiParam, StringBuilder pvParam, int fWinIni);
 
+        [DllImport("powrprof.dll")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        private static extern bool GetPwrCapabilities([Out] byte[] systemPowerCapabilities);
+
+        internal static bool HasLid()
+        {
+            // The third byte of SYSTEM_POWER_CAPABILITIES is LidPresent.
+            byte[] capabilities = new byte[76];
+            return GetPwrCapabilities(capabilities) && capabilities[2] != 0;
+        }
+
         public static void SetPopupStyle(IntPtr hwnd)
         {
             _ = SetWindowLong(hwnd, GWL_STYLE, GetWindowLong(hwnd, GWL_STYLE) | WS_POPUP);
