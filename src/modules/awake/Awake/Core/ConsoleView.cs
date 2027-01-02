@@ -110,13 +110,13 @@ internal static unsafe class ConsoleView
         foreach (Choice[] group in Manager.Choices)
         {
             // Where the further choices begin.
-            int middle = Math.Max(20, right - 6 - group.SelectMany(choice => choice.Choices).Select(value => value.Text.Length).Append(10).Max());
+            int middle = Math.Max(20, right - 7 - group.SelectMany(choice => choice.Choices).Select(value => value.Text.Length).Append(10).Max());
 
             lines.Add(FormatEdge('├', '┤'));
             lines.AddRange(group.Select(choice => FormatRow(Format(choice, middle))));
         }
 
-        lines.AddRange([FormatEdge('╰', '╯'), $"    {Dim}{Shorten(Resources.AWAKE_CONSOLE_HINT, width - 5)}{Plain}"]);
+        lines.AddRange([FormatEdge('╰', '╯'), $"     {Dim}{Shorten(Resources.AWAKE_CONSOLE_HINT, width - 6)}{Plain}"]);
         return lines;
 
         string FormatEdge(char start, char end) => $"  {Dim}{start}{new string('─', right - 4)}{end}{Plain}";
@@ -146,7 +146,7 @@ internal static unsafe class ConsoleView
             if (hasChoices)
             {
                 string valueText = value.Command == choice.Command ? FormatCurrentValue() : value.Text;
-                text += isSelected ? $"{MoveTo(middle)} ‹ {valueText}{MoveTo(right - 2)}›" : $"{MoveTo(middle)}   {valueText}";
+                text += isSelected ? $"{MoveTo(middle)} ‹ {valueText}{MoveTo(right - 3)}›" : $"{MoveTo(middle)}   {valueText}";
             }
 
             return text;

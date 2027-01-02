@@ -8,7 +8,7 @@ using Awake.Core.Native.Powrprof;
 
 namespace Awake.Core.Models;
 
-[JsonSourceGenerationOptions(IncludeFields = true, RespectNullableAnnotations = true)]
+[JsonSourceGenerationOptions(IncludeFields = true)]
 [JsonSerializable(typeof(AwakeSettings))]
 [JsonSerializable(typeof(SystemPowerCapabilities))]
 internal sealed partial class AwakeJsonContext : JsonSerializerContext
