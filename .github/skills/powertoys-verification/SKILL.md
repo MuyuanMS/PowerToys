@@ -48,6 +48,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-text-extractor-state.ps1` | Private durable OCR originals, declared preference writes, exact file rollback and recreated-Settings cache writeback; see [Text Extractor state boundaries](references/modules/text-extractor.md#helper-boundaries). |
 | `scripts/pt-environment-variables.ps1` | [Private recovery journal](references/modules/environment-variables.md#private-baselines), exact file/HKCU raw-kind restoration, and [scoped UI adapters](references/modules/environment-variables.md#reusable-ui-adapters) for owned rows/menus, guarded drafts and private Applied value reads. |
 | `scripts/pt-fancyzones.ps1` | Display model, layout/work-area plans, scoped file/driver actions, Task View transitions, desktop-case flows and [FancyZones cleanup](references/modules/fancyzones.md#helper-boundaries). |
+| `scripts/pt-file-explorer-addons.ps1` | File Explorer Add-ons targeted in-place HKCU `shellex`/`PerceivedType` (and elevated `HKLM` `KindMap`) snapshot/restoration, LocalLow provider log cursors, owned Explorer window/icon-view helpers, `Save-PtOwnedScreenshot` region capture, and preview/thumbnail pixel metrics. |
 | `scripts/pt-mouse-utils.ps1` | DPI-aware Mouse Utilities `SendInput` pointer/button/key gestures, pixel blending, overlay/preview probes, immediate RDP edge-crossing, Mouse Button Lock state, Auto Hide Cursor monochrome bitmap fingerprints, and paired animation/settings baselines. |
 | `scripts/pt-power-display.ps1` | Read-only WMI monitor-ID/brightness observation (`Get-PtPowerDisplayWmiBrightness`) and owned profile lookup by stable numeric ID (`Get-PtPowerDisplayOwnedProfile`). |
 | `scripts/pt-registry-preview-state.ps1` | Registry Preview private `settings.json`/`app-placement.json` baseline capture and guarded placement-only rollback. |
@@ -75,6 +76,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-admin-probe.ps1` | `Test-PtAdmin`, `Test-ProcessElevated`, `Test-PtRunnerAdmin` (TokenElevation probes), plus Medium-IL de-elevation launchers (`Start-PtNonElevated`, `Invoke-PtNonElevatedCapture` via one-shot `RunLevel Limited` scheduled task). |
 | `scripts/pt-explorer.ps1` | Unified Explorer helper: Shell COM file selection, coordinate-free Win11 modern/classic `#32768` context menus (`Open-PtExplorerContextMenu`, `Open-PtBackgroundContextMenu`, `Invoke-PtContextMenuItem`, `Get-PtContextMenuItems`), and classic HKCR shell-verb enumeration (`Get-PtShellVerbs`, `Invoke-PtShellVerb`, `Reset-PtShellComCache` — non-PT / negative checks only). See `references/guides/explorer-context-menu-flow.md`. |
 | `scripts/pt-runner-ui.ps1` | Real Runner tray menu Invoke, hit-guarded right-click, attested Windows Shell shortcut Open, and the single `Restart-PtRunner` operation. See [restart contract](references/guides/module-lifecycle.md#full-powertoys-restart). |
+| `scripts/pt-window-hopper.ps1` + `scripts/fixtures/WindowHopperFixture.cs` | Window Hopper (`AltWindowCycle`) DPI-aware dual-image WinForms fixtures, locale-independent OOBE helper, and Runner-hosted overlay state/layout/scene-validated pixel observers. See [Window Hopper profile](references/modules/window-hopper.md). |
 | `scripts/pt-workspaces-fixtures.ps1` | `New-PtWorkspacesFixtureSession`, `Start-PtWorkspacesNotepadFixture`, `Add-PtWorkspacesFixtureProcess`, `Add-PtWorkspacesFixtureFile`, `Stop-PtWorkspacesFixtureSession` — exact PID/start-time and temp-file tracking with per-case cleanup for Workspaces fixtures. |
 
 Dot-source the helper libraries once. Run the executable session diagnostic as a recorded preflight
@@ -107,7 +109,7 @@ the execution inputs. Record actual executable/package identity, version/hash, o
 release selection and matching documentation/help snapshots. Do not upgrade mid-run or
 treat an unavailable update check as confirmation that an old tool is current.
 
-For Color Picker, Command Palette, Light Switch, Mouse Utilities, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
+For Color Picker, Command Palette, File Explorer Add-ons, Light Switch, Mouse Utilities, Window Hopper, Workspaces, Shortcut Guide, Environment Variables and Quick Accent Scenario A runs, use
 `templates\verification-run.ps1` with the [required resource plan](references/guides/session-safety.md#mandatory-wiring-for-aligned-module-runs),
 `CleanupPlan` and frozen inventory. Do not reuse an old run-local bootstrap that bypasses
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap

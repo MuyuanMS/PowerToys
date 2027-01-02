@@ -9,12 +9,13 @@ One file per module; a verification run loads only its module's file.
 |---|---:|---|
 | Advanced Paste | 29 / 32 | `advanced-paste.md` |
 | Always On Top | 16 / 56 | `always-on-top.md` |
-| Awake | 15 / 43 | `awake.md` |
+| Awake | 16 / 47 | `awake.md` |
 | Color Picker | 13 / 20 | `color-picker.md` |
 | Command Palette | 30 / 52 | `command-palette.md` |
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |
 | Environment Variables | 3 / 8 | `environment-variables.md` |
 | FancyZones | 31 / 138 | `fancyzones.md` |
+| File Explorer Add-ons | 18 / 32 | `file-explorer-addons.md` |
 | File Locksmith | 11 / 11 | `file-locksmith.md` |
 | Hosts File Editor | 18 / 45 | `hosts-file-editor.md` |
 | Image Resizer | 1 / 3 | `image-resizer.md` |
@@ -31,7 +32,8 @@ One file per module; a verification run loads only its module's file.
 | Screen Ruler | 13 / 41 | `screen-ruler.md` |
 | Shortcut Guide | 17 / 90 | `shortcut-guide.md` |
 | Text Extractor | 15 / 41 | `text-extractor.md` |
-| Workspaces | 34 / 65 | `workspaces.md` |
+| Window Hopper | 13 / 29 | `window-hopper.md` |
+| Workspaces | 2 / 5 (2 desktop smokes; editor, launcher, CLI, and Settings logic in CI unit tests) | `workspaces.md` |
 | ZoomIt | 36 / 36 | `zoomit.md` |
 
 Every checklist uses **Legend -> brief Fixtures & conventions -> functional categories**.

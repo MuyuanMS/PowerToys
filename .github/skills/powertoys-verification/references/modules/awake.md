@@ -107,10 +107,10 @@ disabled and absent before resident standalone CLI launches.
 |---|---|---|
 | CLI exits immediately | Check singleton; disable integrated through Settings | Duplicate rejection is not mode evidence |
 | Native menu Invoke fails | Resolve fresh row bounds; verify menu/foreground generation and native hit-test to menu. Recheck identities, bounds, pointer, hit-test and held buttons before down/up; release in `finally`. On `0.103.3431.0`, integrated Awake exposes `Keep awake indefinitely`, `Off (keep using the selected power plan)`, `Keep screen on`, and `Allow screen to turn off while locked` as **direct top-level items** (no `Mode` submenu), while default durations (`30 minutes`, `1 hour`, `2 hours`) live under the **`Keep awake on interval`** submenu. | Proven integrated row/submenu path; querying a non-existent `Mode` or `Keep awake temporarily` parent is a driver bug. |
-| Menu / hidden-target refusal | Hidden owner retains foreground; use guarded Escape above, not Settings focus | Stop input if exact identity/foreground changes |
+| Menu / hidden-target refusal | The hidden owner has the foreground while the menu is open; use guarded Escape above, not Settings focus | Stop input if exact identity/foreground changes |
 | Config CLI controls disabled | Behavior binds to `ViewModel.IsEnabled`; standalone cannot enable it | Known checklist reload conflict; no JSON/singleton bypass |
 | `ES_DISPLAY_REQUIRED` absent while `keepDisplayOn=true` | Verify session attachment (`pt-session-diagnose.ps1`): on a disconnected RDP session (`STATE=Disc`, `Display WinDisc`), Windows/Awake suppresses `ES_DISPLAY_REQUIRED` (`Flags=1` instead of `3`) while keeping `ES_SYSTEM_REQUIRED`. Retest `DisplayRequired=True` (`Flags=3`) on an attached interactive desktop. | Suppressed display flag on `WinDisc` is `BLK-ENV`, not a product defect. |
-| Screen toggle moves deadline | Compare recorded commit/toggle/completion with untouched countdown (`AWAKE-TIMED.display-deadline`). | Eventual expiry is insufficient; timer reset/extension on display toggle is a genuine product defect. |
+| Screen toggle moves deadline | Compare recorded commit/toggle/completion with untouched countdown. | Eventual expiry is insufficient; timer reset/extension on display toggle is a genuine product defect. |
 | Files match but UI differs | State-dependent UI restoration below, then guarded bytes/cache readback | No borrowed-window restart loop |
 | Picker loses seconds/offset | Prove exact file/cache rollback before editing | Missing restoration support; do not normalize originals |
 | Passive flags remain set | Check independent baseline/other owners where permitted | Global flags are not per-process |
@@ -172,9 +172,9 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 
 - [Awake checklist](../release-checklist/awake.md).
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
-- Source: `Awake.Program.BuildRootCommand` / `ProcessSettings`,
-  `Awake.Core.Manager.SetTimedKeepAwake` / `HandleTimerCompletion`,
-  `Awake.Core.TrayHelper`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
+- Source: `Awake.Program.BuildRootCommand`,
+  `Awake.Core.Manager.ProcessSettings` / `SetTimedKeepAwake` / `OnTimeIsUp`,
+  `Awake.Core.TrayMenu`, `Awake.Core.ConsoleView`, `AwakePage.Settings_Changed`; freeze source/build identities per run.
 - Disabled controls: `src\settings-ui\Settings.UI\SettingsXAML\Views\AwakePage.xaml`,
   Behavior `SettingsGroup.IsEnabled`. Process scopes: `scripts\pt-session-safety.ps1`,
   `Invoke-PtOwnedProcessActivation` and `Complete-PtResourceSession`.

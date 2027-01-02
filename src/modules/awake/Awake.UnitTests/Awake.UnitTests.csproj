@@ -12,7 +12,6 @@
     <OutputPath>$(SolutionDir)$(Platform)\$(Configuration)\tests\Awake.UnitTests\</OutputPath>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>

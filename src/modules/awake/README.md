@@ -27,7 +27,7 @@ The module holds a Windows [power request](https://learn.microsoft.com/windows/w
 - `PowerRequestSystemRequired` - Prevents system sleep
 - `PowerRequestDisplayRequired` - Prevents display sleep
 
-The request carries a reason that names the active mode, so `powercfg /requests` shows why the computer is being kept awake. While Awake is off there is no request at all, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
+The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
 
 ## Operating Modes
 
@@ -53,6 +53,8 @@ Options:
   -e, --expire-at        Expiration date/time
   -u, --use-parent-pid   Bind to parent process
 ```
+
+Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background.
 
 ### Examples
 
@@ -80,39 +82,34 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu. The menu follows the light or dark mode that Windows is set to for apps, opens beside the icon without covering the taskbar, and hands the keyboard focus back to the icon when it was closed with a key.
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
 
-2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, and a tray notification has to name Awake's icon, so a message from another program is not taken for either.
+2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console window all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
-3. **Nothing Waits That Does Not Have To**
-   - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
-   - The settings file is read when its folder reports a change, not each time the settings are needed. When another program holds the file so that a change cannot be read, Awake tries again for about a third of a second, and after that whenever the settings are next needed.
-   - The tray menu is put together when the pointer reaches the icon, along with what only the first menu of a process waits for (the font of the menus). The menu is kept until the settings it shows change. A click acts on what the menu showed, also when the settings file changed while the menu was open.
-   - Where the icon sits among the hidden icons is something only Explorer knows; Awake remembers the answer once Explorer has given the same one twice.
-
-4. **Dual-Mode Operation**
+3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-5. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-6. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
+5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one.
+
+6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `Program.cs` | Entry point, CLI parsing & exit paths |
-| `Core/Manager.cs` | Keep-awake modes, timers & state |
+| `Program.cs` | Entry point & CLI parsing |
+| `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/PowerRequest.cs` | The power request |
-| `Core/TrayHelper.cs` | Message window, tray icon & menu |
-| `Core/Settings/SettingsController.cs` | Reads, watches & writes the settings file |
-| `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
-| `Core/Models/` | Awake's own types: tray commands, timers |
+| `Core/MessageLoop.cs` | The hidden window and the message loop |
+| `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
+| `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/ConsoleView.cs` | The console window |
+| `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
-| `Core/Native/MenuTheme.cs` | Dark menus |
-| `Core/Native/NativeWait.cs` | Thread pool waits that post to the message loop |
 
 ## Building
 
