@@ -30,13 +30,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="Assets\Awake\Awake.ico" />
-    <None Remove="Assets\Awake\disabled.ico" />
-    <None Remove="Assets\Awake\expirable.ico" />
-    <None Remove="Assets\Awake\indefinite.ico" />
-    <None Remove="Assets\Awake\normal.ico" />
-    <None Remove="Assets\Awake\scheduled.ico" />
-    <None Remove="Assets\Awake\timed.ico" />
+    <None Remove="Assets\Awake\*.ico" />
+    <Content Include="Assets\Awake\*.ico" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>
@@ -47,6 +42,14 @@
     <ProjectReference Include="..\..\..\common\GPOWrapper\GPOWrapper.vcxproj" />
     <ProjectReference Include="..\..\..\common\interop\PowerToys.Interop.vcxproj" />
     <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
+    <ProjectReference Include="..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
+  </ItemGroup>
+
+  <!-- What Awake needs of the settings library, without the rest of it. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\Attributes\CmdConfigureIgnoreAttribute.cs" Link="Shared\CmdConfigureIgnoreAttribute.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeMode.cs" Link="Shared\AwakeMode.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeProperties.cs" Link="Shared\AwakeProperties.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -58,30 +61,6 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="Assets\Awake\Awake.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\disabled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\expirable.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\indefinite.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\normal.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\scheduled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\timed.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
   </ItemGroup>
 
   <ItemGroup>

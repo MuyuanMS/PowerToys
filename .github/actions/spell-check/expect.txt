@@ -255,7 +255,6 @@ CMN
 CMONITORS
 cmph
 CNF
-Coalescable
 coclass
 CODENAME
 codereview
@@ -1016,7 +1015,6 @@ LPCTSTR
 lpdw
 lpfn
 LPITEMIDLIST
-lplf
 lpmi
 LPMINMAXINFO
 LPMONITORINFO
@@ -1107,7 +1105,6 @@ minimizebox
 MINIMIZEEND
 MINIMIZESTART
 MINMAXINFO
-minwinbase
 minwindef
 Mip
 mkdn
@@ -1379,7 +1376,6 @@ pbi
 PBP
 pbrush
 pcb
-pcbe
 pcch
 pcelt
 pch
@@ -1408,14 +1404,12 @@ pesi
 pevent
 PEXCEPTION
 pfn
-pfnwa
 pfo
 pft
 pgp
 pguid
 phbm
 phbmp
-phico
 phicon
 Photoshop
 photoshop
@@ -1971,7 +1965,6 @@ TILLSON
 TIMECHANGE
 timedate
 timediff
-TIMERV
 timeutil
 TITLEBARINFO
 Titlecase
@@ -2244,6 +2237,7 @@ WNDCLASSW
 wndproc
 wnode
 wom
+WORKAREA
 WORKSPACESEDITOR
 WORKSPACESLAUNCHER
 WORKSPACESSNAPSHOTTOOL

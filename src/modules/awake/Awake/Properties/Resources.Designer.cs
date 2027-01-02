@@ -115,6 +115,15 @@ namespace Awake.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to ↑ ↓ to move, ← → to change, Enter to choose, Ctrl+C to exit.
+        /// </summary>
+        internal static string AWAKE_CONSOLE_HINT {
+            get {
+                return ResourceManager.GetString("AWAKE_CONSOLE_HINT", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Exit.
         /// </summary>
         internal static string AWAKE_EXIT {
@@ -133,24 +142,6 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Terminating from process binding hook..
-        /// </summary>
-        internal static string AWAKE_EXIT_BINDING_HOOK_MESSAGE {
-            get {
-                return ResourceManager.GetString("AWAKE_EXIT_BINDING_HOOK_MESSAGE", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Exiting from the internal termination handler..
-        /// </summary>
-        internal static string AWAKE_EXIT_MESSAGE {
-            get {
-                return ResourceManager.GetString("AWAKE_EXIT_MESSAGE", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Exiting because the parent process ID could not be found..
         /// </summary>
         internal static string AWAKE_EXIT_PARENT_BINDING_FAILURE_MESSAGE {
@@ -165,15 +156,6 @@ namespace Awake.Properties {
         internal static string AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE {
             get {
                 return ResourceManager.GetString("AWAKE_EXIT_PROCESS_BINDING_FAILURE_MESSAGE", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Received a signal to end the process. Making sure we quit....
-        /// </summary>
-        internal static string AWAKE_EXIT_SIGNAL_MESSAGE {
-            get {
-                return ResourceManager.GetString("AWAKE_EXIT_SIGNAL_MESSAGE", resourceCulture);
             }
         }
         
@@ -241,15 +223,6 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to {0} minute.
-        /// </summary>
-        internal static string AWAKE_MINUTE {
-            get {
-                return ResourceManager.GetString("AWAKE_MINUTE", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to {0} minutes.
         /// </summary>
         internal static string AWAKE_MINUTES {
@@ -295,38 +268,11 @@ namespace Awake.Properties {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Expiring.
-        /// </summary>
-        internal static string AWAKE_TRAY_TEXT_EXPIRATION {
-            get {
-                return ResourceManager.GetString("AWAKE_TRAY_TEXT_EXPIRATION", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Indefinite.
         /// </summary>
         internal static string AWAKE_TRAY_TEXT_INDEFINITE {
             get {
                 return ResourceManager.GetString("AWAKE_TRAY_TEXT_INDEFINITE", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Passive.
-        /// </summary>
-        internal static string AWAKE_TRAY_TEXT_OFF {
-            get {
-                return ResourceManager.GetString("AWAKE_TRAY_TEXT_OFF", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Timed.
-        /// </summary>
-        internal static string AWAKE_TRAY_TEXT_TIMED {
-            get {
-                return ResourceManager.GetString("AWAKE_TRAY_TEXT_TIMED", resourceCulture);
             }
         }
 

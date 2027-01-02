@@ -2,278 +2,218 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-using Awake.Core.Native.Gdi32;
 using Awake.Core.Native.Kernel32;
 using Awake.Core.Native.Ntdll;
 using Awake.Core.Native.Powrprof;
 using Awake.Core.Native.Shell32;
 using Awake.Core.Native.User32;
 
+[assembly: DisableRuntimeMarshalling]
+
+// Everything Awake calls is part of Windows, so no library is looked for next to the executable.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace Awake.Core.Native
 {
-    /// <summary>
-    /// The Win32 entry points Awake talks to.
-    /// </summary>
     internal static unsafe partial class Bridge
     {
         // kernel32: console
-        [DllImport("kernel32.dll", SetLastError = true)]
+        [LibraryImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AttachConsole(int dwProcessId);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AllocConsole();
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern void FreeConsole();
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
+        internal static partial bool AttachConsole(uint dwProcessId);
 
         [LibraryImport("kernel32.dll")]
-        internal static partial int SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, int add);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool AllocConsole();
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool FreeConsole();
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetStdHandle(int nStdHandle, nint hHandle);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetConsoleCtrlHandler(delegate* unmanaged<uint, int> handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetConsoleMode(nint hConsoleHandle, uint dwMode);
 
         // kernel32: files
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint CreateFileW(char* lpFileName, uint dwDesiredAccess, uint dwShareMode, void* lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, nint hTemplateFile);
+        [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint CreateFileW(string lpFileName, uint dwDesiredAccess, FileShare dwShareMode, nint lpSecurityAttributes, FileMode dwCreationDisposition, FileAttributes dwFlagsAndAttributes, nint hTemplateFile);
+
+        [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint FindFirstChangeNotificationW(string lpPathName, [MarshalAs(UnmanagedType.Bool)] bool bWatchSubtree, uint dwNotifyFilter);
 
         [LibraryImport("kernel32.dll")]
-        internal static partial int ReadFile(nint hFile, byte* lpBuffer, uint nNumberOfBytesToRead, uint* lpNumberOfBytesRead, void* lpOverlapped);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool FindNextChangeNotification(nint hChangeHandle);
 
+        // kernel32: processes
         [LibraryImport("kernel32.dll")]
-        internal static partial int WriteFile(nint hFile, byte* lpBuffer, uint nNumberOfBytesToWrite, uint* lpNumberOfBytesWritten, void* lpOverlapped);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int GetFileInformationByHandle(nint hFile, uint* lpFileInformation);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int GetFileAttributesExW(char* lpFileName, int fInfoLevelId, uint* lpFileInformation);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int CloseHandle(nint hObject);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint FindFirstChangeNotificationW(char* lpPathName, int bWatchSubtree, uint dwNotifyFilter);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int FindNextChangeNotification(nint hChangeHandle);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int FindCloseChangeNotification(nint hChangeHandle);
-
-        // kernel32: power requests
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint PowerCreateRequest(ReasonContext* context);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int PowerSetRequest(nint powerRequest, int requestType);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial int PowerClearRequest(nint powerRequest, int requestType);
-
-        // kernel32: processes, libraries and synchronization
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint CreateMutexW(void* lpMutexAttributes, int bInitialOwner, char* lpName);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint CreateEventW(void* lpEventAttributes, int bManualReset, int bInitialState, char* lpName);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint OpenProcess(uint dwDesiredAccess, int bInheritHandle, uint dwProcessId);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint GetCurrentProcess();
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial uint GetCurrentProcessId();
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial void GetSystemTimePreciseAsFileTime(long* lpSystemTimeAsFileTime);
+        internal static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
 
         [LibraryImport("kernel32.dll")]
         internal static partial uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
 
-        [LibraryImport("kernel32.dll")]
-        internal static partial int ReleaseMutex(nint hMutex);
+        // kernel32: power requests
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        internal static partial nint PowerCreateRequest(in ReasonContext context);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool PowerSetRequest(nint powerRequest, int requestType);
 
         [LibraryImport("kernel32.dll")]
-        internal static partial void Sleep(uint dwMilliseconds);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint GetModuleHandleW(char* lpModuleName);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint LoadLibraryExW(char* lpLibFileName, nint hFile, uint dwFlags);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial void* GetProcAddress(nint hModule, byte* lpProcName);
-
-        // kernel32: thread pool. For a wait the kernel queues the callback when the handle is
-        // signaled, so no thread of ours has to sit blocked on it.
-        [LibraryImport("kernel32.dll")]
-        internal static partial nint CreateThreadpoolWait(delegate* unmanaged<nint, nint, nint, uint, void> pfnwa, void* pv, void* pcbe);
-
-        [LibraryImport("kernel32.dll")]
-        internal static partial void SetThreadpoolWait(nint pwa, nint h, void* pftTimeout);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool CloseHandle(nint hObject);
 
         // user32: window and message loop
         [LibraryImport("user32.dll")]
-        internal static partial ushort RegisterClassExW(WndClassEx* lpwcx);
+        internal static partial ushort RegisterClassExW(in WndClassEx lpwcx);
 
-        [LibraryImport("user32.dll")]
-        internal static partial nint CreateWindowExW(uint dwExStyle, char* lpClassName, char* lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, void* lpParam);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int DestroyWindow(nint hWnd);
+        [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint CreateWindowExW(uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
 
         [LibraryImport("user32.dll")]
         internal static partial nint DefWindowProcW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
-        [LibraryImport("user32.dll")]
-        internal static partial int GetMessageW(Msg* lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial uint RegisterWindowMessageW(string lpString);
 
         [LibraryImport("user32.dll")]
-        internal static partial nint DispatchMessageW(Msg* lpMsg);
+        internal static partial nint RegisterSuspendResumeNotification(nint hRecipient, uint flags);
 
         [LibraryImport("user32.dll")]
-        internal static partial int PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool PeekMessageW(out Msg lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+
+        [LibraryImport("user32.dll")]
+        internal static partial nint DispatchMessageW(in Msg lpMsg);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
         [LibraryImport("user32.dll")]
         internal static partial void PostQuitMessage(int nExitCode);
 
-        [LibraryImport("user32.dll")]
-        internal static partial uint RegisterWindowMessageW(char* lpString);
+        [LibraryImport("user32.dll", SetLastError = true)]
+        internal static partial uint MsgWaitForMultipleObjectsEx(int nCount, nint* pHandles, uint dwMilliseconds, uint dwWakeMask, uint dwFlags);
 
         [LibraryImport("user32.dll")]
-        internal static partial nuint SetCoalescableTimer(nint hWnd, nuint nIDEvent, uint uElapse, void* lpTimerFunc, uint uToleranceDelay);
+        internal static partial nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
 
         [LibraryImport("user32.dll")]
-        internal static partial int KillTimer(nint hWnd, nuint uIDEvent);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool KillTimer(nint hWnd, nuint uIDEvent);
 
-        // user32: tray menu and icons
-        [LibraryImport("user32.dll")]
-        internal static partial nint CreatePopupMenu();
-
-        [LibraryImport("user32.dll")]
-        internal static partial int InsertMenuItemW(nint hmenu, uint item, int fByPosition, MenuItemInfo* lpmi);
+        // user32: tray icon
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint FindWindowW(string lpClassName, string? lpWindowName);
 
         [LibraryImport("user32.dll")]
-        internal static partial int DestroyMenu(nint hMenu);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int SetMenuInfo(nint hMenu, MenuInfo* lpcmi);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int GetMenuItemCount(nint hMenu);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int GetMenuStringW(nint hMenu, uint uIDItem, char* lpString, int cchMax, uint flags);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hWnd, TrackPopupMenuParameters* lptpm);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int SetForegroundWindow(nint hWnd);
-
-        [LibraryImport("user32.dll")]
-        internal static partial nint GetForegroundWindow();
-
-        [LibraryImport("user32.dll")]
-        internal static partial nint FindWindowW(char* lpClassName, char* lpWindowName);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int GetWindowRect(nint hWnd, Rect* lpRect);
-
-        [LibraryImport("user32.dll")]
-        internal static partial nint MonitorFromWindow(nint hwnd, uint dwFlags);
+        internal static partial nint MonitorFromWindow(nint hWnd, uint dwFlags);
 
         [LibraryImport("user32.dll")]
         internal static partial int GetSystemMetricsForDpi(int nIndex, uint dpi);
 
-        [LibraryImport("user32.dll")]
-        internal static partial int GetKeyboardState(byte* lpKeyState);
+        [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        internal static partial nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
 
         [LibraryImport("user32.dll")]
-        internal static partial int GetCursorPos(Point* lpPoint);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DestroyIcon(nint hIcon);
+
+        // user32: tray menu
+        [LibraryImport("user32.dll")]
+        internal static partial nint CreatePopupMenu();
+
+        [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DestroyMenu(nint hMenu);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetMenuInfo(nint hMenu, in MenuInfo lpcmi);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hWnd, nint lptpm);
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool EndMenu();
+
+        [LibraryImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool SetForegroundWindow(nint hWnd);
+
+        [LibraryImport("user32.dll")]
+        internal static partial short GetAsyncKeyState(int vKey);
 
         [LibraryImport("user32.dll")]
         internal static partial int GetSystemMetrics(int nIndex);
 
-        [LibraryImport("user32.dll")]
-        internal static partial nint LoadImageW(nint hInst, char* name, uint type, int cx, int cy, uint fuLoad);
+        // imm32
+        [LibraryImport("imm32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool ImmDisableIME(uint idThread);
 
-        [LibraryImport("user32.dll")]
-        internal static partial int DestroyIcon(nint hIcon);
+        // uxtheme: dark menus. These functions have a number instead of a name.
+        [LibraryImport("uxtheme.dll", EntryPoint = "#104")]
+        internal static partial void RefreshImmersiveColorPolicyState();
 
-        // user32 and gdi32: text, drawn where nobody sees it
-        [LibraryImport("user32.dll")]
-        internal static partial int SystemParametersInfoForDpi(uint uiAction, uint uiParam, void* pvParam, uint fWinIni, uint dpi);
+        [LibraryImport("uxtheme.dll", EntryPoint = "#135")]
+        internal static partial void SetPreferredAppMode(int appMode);
 
-        [LibraryImport("user32.dll")]
-        internal static partial nint GetDC(nint hWnd);
+        [LibraryImport("uxtheme.dll", EntryPoint = "#136")]
+        internal static partial void FlushMenuThemes();
 
-        [LibraryImport("user32.dll")]
-        internal static partial int ReleaseDC(nint hWnd, nint hDC);
-
-        [LibraryImport("user32.dll")]
-        internal static partial int DrawTextW(nint hdc, char* lpchText, int cchText, Rect* lprc, uint format);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial nint CreateCompatibleDC(nint hdc);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial nint CreateCompatibleBitmap(nint hdc, int cx, int cy);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial nint CreateFontIndirectW(LogFont* lplf);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial nint SelectObject(nint hdc, nint h);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial int DeleteObject(nint ho);
-
-        [LibraryImport("gdi32.dll")]
-        internal static partial int DeleteDC(nint hdc);
+        // shell32
+        [LibraryImport("shell32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool Shell_NotifyIconW(uint dwMessage, in NotifyIconData lpData);
 
         // shcore
         [LibraryImport("shcore.dll")]
-        internal static partial int GetDpiForMonitor(nint hmonitor, int dpiType, uint* dpiX, uint* dpiY);
-
-        // comctl32, version 6: named in the application manifest
-        [LibraryImport("comctl32.dll")]
-        internal static partial int LoadIconWithScaleDown(nint hinst, char* pszName, int cx, int cy, nint* phico);
-
-        // shell32
-        [LibraryImport("shell32.dll")]
-        internal static partial int Shell_NotifyIconW(uint dwMessage, NotifyIconData* lpData);
-
-        [LibraryImport("shell32.dll")]
-        internal static partial int Shell_NotifyIconGetRect(NotifyIconIdentifier* identifier, Rect* iconLocation);
+        internal static partial int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
         // wtsapi32
         [LibraryImport("wtsapi32.dll")]
-        internal static partial int WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool WTSRegisterSessionNotification(nint hWnd, uint dwFlags);
 
         [LibraryImport("wtsapi32.dll")]
-        internal static partial int WTSUnRegisterSessionNotification(nint hWnd);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool WTSUnRegisterSessionNotification(nint hWnd);
 
         [LibraryImport("wtsapi32.dll")]
-        internal static partial int WTSQuerySessionInformationW(nint hServer, int sessionId, int wtsInfoClass, void** ppBuffer, uint* pBytesReturned);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool WTSQuerySessionInformationW(nint hServer, int sessionId, int wtsInfoClass, out int* ppBuffer, out int pBytesReturned);
 
         [LibraryImport("wtsapi32.dll")]
-        internal static partial void WTSFreeMemory(void* pMemory);
+        internal static partial void WTSFreeMemory(int* pMemory);
 
         // ntdll
         [LibraryImport("ntdll.dll")]
-        internal static partial int NtQueryInformationProcess(nint processHandle, int processInformationClass, ProcessBasicInformation* processInformation, uint processInformationLength, uint* returnLength);
+        internal static partial int NtQueryInformationProcess(nint processHandle, int processInformationClass, out ProcessBasicInformation processInformation, int processInformationLength, out int returnLength);
 
         // powrprof
         [LibraryImport("powrprof.dll")]
-        internal static partial byte GetPwrCapabilities(SystemPowerCapabilities* lpSystemPowerCapabilities);
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static partial bool GetPwrCapabilities(out SystemPowerCapabilities lpSystemPowerCapabilities);
     }
 }
