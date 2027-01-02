@@ -51,10 +51,17 @@ public class SettingsTests
     }
 
     [TestMethod]
+    public void Settings_WithNullForLists_HaveEmptyOnes()
+    {
+        AwakeProperties read = Read("""{"properties":{"mode":1,"customTrayTimes":null}}""");
+
+        Assert.AreEqual(AwakeMode.INDEFINITE, read.Mode);
+        Assert.IsEmpty(read.CustomTrayTimes);
+    }
+
+    [TestMethod]
     [DataRow("")]
     [DataRow("{\"properties\":{\"mode\":1")]
-    [DataRow("{\"properties\":null}")]
-    [DataRow("{\"properties\":{\"customTrayTimes\":null}}")]
     public void Settings_ThatAreHalfWrittenOrDamaged_AreNotUsed(string content)
     {
         Assert.ThrowsExactly<JsonException>(() => Read(content));

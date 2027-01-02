@@ -4,6 +4,7 @@
 
 using System;
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -46,6 +47,11 @@ namespace Awake
                 {
                     // Help, the version, or what is wrong with the arguments.
                     AttachToTerminal();
+                }
+
+                if (result.Action is ParseErrorAction)
+                {
+                    Logger.LogError(string.Join(' ', result.Errors));
                 }
 
                 int exitCode = result.Invoke(new() { EnableDefaultExceptionHandler = false });

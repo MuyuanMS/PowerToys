@@ -180,7 +180,7 @@ internal static class CommandLine
             }
 
             TextWriter output = parseResult.InvocationConfiguration.Output;
-            output.WriteLine(Constants.Title);
+            output.WriteLine($"{Constants.Title} ({Constants.BuildId})");
             output.WriteLine();
 
             int exitCode = help.Invoke(parseResult);
