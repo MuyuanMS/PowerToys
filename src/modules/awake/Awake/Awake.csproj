@@ -26,27 +26,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
-  <!-- Awake formats and parses dates with the globalization support Windows has built in (NLS)
-       instead of loading ICU, which takes 10 to 35 ms to get going the first time a date is
-       formatted or parsed. Dates then also look the way Windows itself shows them. -->
+  <!-- Windows formats dates and numbers itself. Loading ICU for that takes 13 ms of every start. -->
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" Trim="true" />
   </ItemGroup>
 
-  <!-- Awake needs no background garbage collection for the few kilobytes it allocates. Without
-       it the runtime does not create a thread for it. -->
-  <PropertyGroup>
-    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-  </PropertyGroup>
-
   <ItemGroup>
-    <None Remove="Assets\Awake\Awake.ico" />
-    <None Remove="Assets\Awake\disabled.ico" />
-    <None Remove="Assets\Awake\expirable.ico" />
-    <None Remove="Assets\Awake\indefinite.ico" />
-    <None Remove="Assets\Awake\normal.ico" />
-    <None Remove="Assets\Awake\scheduled.ico" />
-    <None Remove="Assets\Awake\timed.ico" />
+    <None Remove="Assets\Awake\*.ico" />
+    <Content Include="Assets\Awake\*.ico" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>
@@ -55,6 +42,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
+  </ItemGroup>
+
+  <!-- What Awake needs of the settings library, without the rest of it. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\Attributes\CmdConfigureIgnoreAttribute.cs" Link="Shared\CmdConfigureIgnoreAttribute.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeMode.cs" Link="Shared\AwakeMode.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeProperties.cs" Link="Shared\AwakeProperties.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -66,30 +60,6 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="Assets\Awake\Awake.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\disabled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\expirable.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\indefinite.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\normal.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\scheduled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\timed.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
   </ItemGroup>
 
   <ItemGroup>

@@ -38,6 +38,7 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Crop And Lock | [crop-and-lock.md](modules/crop-and-lock.md) | Mode events, selector lifetime and physical drag |
 | Environment Variables | [environment-variables.md](modules/environment-variables.md) | Standard-user UI checks, private reads and guarded rollback |
 | FancyZones | [fancyzones.md](modules/fancyzones.md) | Editor, overlays, placement, persistence and recovery |
+| File Explorer Add-ons | [file-explorer-addons.md](modules/file-explorer-addons.md) | Preview Pane handlers, thumbnail providers, Settings options and HKCU shellex restoration |
 | File Locksmith | [file-locksmith.md](modules/file-locksmith.md) | Shell entry, locking processes and elevation |
 | Hosts File Editor | [hosts-file-editor.md](modules/hosts-file-editor.md) | Owned entries and conflict-aware file restoration |
 | Image Resizer | [image-resizer.md](modules/image-resizer.md) | Explorer selection, options and output files |
@@ -54,5 +55,6 @@ limitations, and run-local drivers in the archive until maintenance is separatel
 | Screen Ruler | [screen-ruler.md](modules/screen-ruler.md) | On-demand toolbar, physical measurements and clipboard verification |
 | Shortcut Guide | [shortcut-guide.md](modules/shortcut-guide.md) | Quick Access, activation, taskbar routing and app manifests |
 | Text Extractor | [text-extractor.md](modules/text-extractor.md) | OCR fixtures, preferences and cache restoration |
+| Window Hopper | [window-hopper.md](modules/window-hopper.md) | Runner-hosted overlay, same-app cycling, Shift reversal, live shortcuts, OOBE and visuals |
 | Workspaces | [workspaces.md](modules/workspaces.md) | Application fixtures, capture, editing and launch |
 | ZoomIt | [zoomit.md](modules/zoomit.md) | Hosted modes, input, recording and hardware constraints |

@@ -21,7 +21,7 @@
   an appropriate authorized environment and independent recovery/observation. Do not disconnect
   or lock the shared desktop, replace installed binaries, or change policy merely to obtain coverage.
 
-## Awake (15 items)
+## Awake (16 items)
 
 ### Settings and power requests
 
@@ -72,12 +72,14 @@
   passive, indefinite, interval and screen controls; the expiration entry is informational/disabled,
   and integrated mode has no standalone Exit command. Select indefinite, toggle the screen option,
   then select passive; Settings, persisted values, tray status and runtime requests must agree.
+  Open the menu with Win+B, the arrow keys and Enter as well, and close it with Escape.
   In a default-times fixture, inspect 30 minutes, 1 hour and 2 hours and select each, checking
   the corresponding duration before returning to passive.
   - **AWAKE-TRAY.left**: Left click opens the real integrated menu with mode/display controls, disabled expiration information and no standalone Exit.
   - **AWAKE-TRAY.right**: Right click independently opens the same integrated menu and applicable controls.
   - **AWAKE-TRAY.mode**: Tray indefinite and passive selections synchronize Settings, persisted state, tray status and runtime requests.
   - **AWAKE-TRAY.display**: Tray Keep screen on toggles synchronize Settings, persistence, tray status and display requests.
+  - **AWAKE-TRAY.keyboard**: The keyboard opens and controls the same menu, also after a click elsewhere has closed it, and after Escape the icon has the focus again.
   - **AWAKE-TRAY.intervals**: With default tray times, independently select 30 minutes, 1 hour and 2 hours and observe each corresponding persisted duration and active runtime state.
 
 - [ ] **Custom interval dispatch** [ID: AWAKE-CUSTOM-TRAY] [ADMIN: NO]
@@ -100,11 +102,13 @@
   documented options and returns zero without starting a resident instance. Independently run
   `--time-limit -1`, `--pid not-a-pid` and `--expire-at not-a-date`; each visibly explains the
   invalid argument, returns nonzero and leaves no new resident process or power request.
-  Redirected output alone does not establish text visibility in a parent console.
-  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays documented options in an owned parent terminal, returns zero and creates no resident instance.
+  Redirected output alone does not establish text visibility in a parent console. In Command
+  Prompt, run `PowerToys.Awake.exe --help > help.txt` in an owned folder.
+  - **AWAKE-CLI-TEXT.help**: Each of --help, -h and -? visibly displays the version and the documented options in an owned parent terminal, returns zero and creates no resident instance.
   - **AWAKE-CLI-TEXT.time-error**: --time-limit -1 visibly reports an invalid interval, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.pid-error**: --pid not-a-pid visibly reports an invalid PID, exits nonzero and leaves no new process/power request.
   - **AWAKE-CLI-TEXT.date-error**: --expire-at not-a-date visibly reports an invalid deadline, exits nonzero and leaves no new process/power request.
+  - **AWAKE-CLI-TEXT.file**: --help > help.txt writes the help into the file and nothing into the terminal.
 
 - [ ] **Standalone modes and precedence** [ID: AWAKE-CLI-MODES] [ADMIN: NO]
   With integrated Awake disabled, launch without arguments: system sleep is inhibited but display
@@ -118,6 +122,14 @@
   - **AWAKE-CLI-MODES.timed**: -t 20 -d holds system/display requests for the requested interval, then actually exits and releases them.
   - **AWAKE-CLI-MODES.expire**: An approximately 30-second --expire-at deadline takes precedence over --time-limit 300 and actually exits/releases requests at that deadline.
   - **AWAKE-CLI-MODES.isolation**: Standalone arguments leave integrated preferences and active Windows power-plan settings unchanged.
+
+- [ ] **Console window** [ID: AWAKE-CLI-WINDOW] [ADMIN: NO]
+  With integrated Awake disabled, run `1h30m` and separately `--until` with a time on the 24-hour clock
+  from an owned terminal. The console window shows the mode, the time and the choices of the tray menu.
+  Choose another interval and another mode with the arrow keys and Enter, then press Ctrl+C.
+  - **AWAKE-CLI-WINDOW.state**: 1h30m counts down from 1:30:00, and --until shows the given time, tomorrow when it has passed today.
+  - **AWAKE-CLI-WINDOW.keys**: The arrow keys and Enter change the mode in the window, the tray icon and the power request alike.
+  - **AWAKE-CLI-WINDOW.close**: Ctrl+C ends Awake, removes its tray icon and releases its requests.
 
 - [ ] **Process-bound lifetime** [ID: AWAKE-PID] [ADMIN: NO]
   Bind Awake with `--pid` to an owned finite-lived process and separately use `--use-parent-pid`

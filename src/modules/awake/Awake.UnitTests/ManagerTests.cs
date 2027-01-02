@@ -1,0 +1,37 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System;
+
+using Awake.Core;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Awake.UnitTests;
+
+[TestClass]
+public class ManagerTests
+{
+    [TestMethod]
+    [DataRow(true, true, false, true)]
+    [DataRow(true, true, true, false)]
+    [DataRow(true, false, true, true)]
+    [DataRow(false, true, false, false)]
+    [DataRow(false, false, true, false)]
+    public void Display_IsKeptOnUnlessItMayTurnOffWhileLocked(bool keepDisplayOn, bool allowDisplayOffWhileLocked, bool isScreenLocked, bool expected)
+    {
+        Assert.AreEqual(expected, Manager.IsDisplayRequired(keepDisplayOn, allowDisplayOffWhileLocked, isScreenLocked));
+    }
+
+    [TestMethod]
+    [DataRow(0.9, "0:00")]
+    [DataRow(59, "0:59")]
+    [DataRow(599, "9:59")]
+    [DataRow(3599, "59:59")]
+    [DataRow(3600, "1:00:00")]
+    [DataRow(93784, "26:03:04")]
+    public void Time_IsShownInHoursMinutesAndSeconds(double seconds, string expected)
+    {
+        Assert.AreEqual(expected, Manager.FormatTime(TimeSpan.FromSeconds(seconds)));
+    }
+}
