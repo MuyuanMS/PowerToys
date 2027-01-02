@@ -27,7 +27,7 @@ The module holds a Windows [power request](https://learn.microsoft.com/windows/w
 - `PowerRequestSystemRequired` - Prevents system sleep
 - `PowerRequestDisplayRequired` - Prevents display sleep
 
-The request carries a reason that names the active mode, so `powercfg /requests` shows why the computer is being kept awake. While Awake is off there is no request at all, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
+The request names the active mode, so `powercfg /requests` shows why the computer is kept awake. While Awake is off there is no request, and the power plan is never changed. Awake renews the request when the computer resumes from sleep or its power source changes.
 
 ## Operating Modes
 
@@ -40,19 +40,24 @@ The request carries a reason that names the active mode, so `powercfg /requests`
 
 ## Command-Line Usage
 
-Awake can be run standalone with the following options:
+Awake can also run without PowerToys:
 
 ```
-PowerToys.Awake.exe [options]
+PowerToys.Awake.exe [<duration>] [options]
+
+Arguments:
+  <duration>  How long to keep the computer awake, such as 30m, 2h or 1h30m. A plain number is in seconds.
 
 Options:
-  -c, --use-pt-config    Use PowerToys configuration file
-  -d, --display-on       Keep display on (default: false)
-  -t, --time-limit       Time limit in seconds
-  -p, --pid              Process ID to bind to
-  -e, --expire-at        Expiration date/time
-  -u, --use-parent-pid   Bind to parent process
+  -t, --time-limit <duration>      The same as <duration>
+  -e, --expire-at, --until <time>  Keep the computer awake until this time, such as 18:00 or "2027-01-31 18:00"
+  -d, --display-on                 Keep the screen on as well
+  -p, --pid <id>                   Keep the computer awake until the process with this ID ends
+  -u, --use-parent-pid             Keep the computer awake until the process that started Awake ends
+  -c, --use-pt-config              Use the settings of PowerToys
 ```
+
+Awake then opens a console window with the time that is left and the choices of the tray menu. With `--pid` or `--use-parent-pid` it stays in the background. Mistakes in the arguments are explained, and the exit code is 1.
 
 ### Examples
 
@@ -61,14 +66,14 @@ Keep system awake indefinitely:
 PowerToys.Awake.exe
 ```
 
-Keep awake for 1 hour with display on:
+Keep awake for an hour and a half with the screen on:
 ```powershell
-PowerToys.Awake.exe --time-limit 3600 --display-on
+PowerToys.Awake.exe 1h30m --display-on
 ```
 
 Keep awake until a specific time:
 ```powershell
-PowerToys.Awake.exe --expire-at "2024-12-31 23:59:59"
+PowerToys.Awake.exe --until 18:00
 ```
 
 Keep awake while another process is running:
@@ -80,43 +85,39 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu. The menu follows the light or dark mode that Windows is set to for apps, opens beside the icon without covering the taskbar, and hands the keyboard focus back to the icon when it was closed with a key.
+1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses the `Shell_NotifyIcon` API directly (`NOTIFYICON_VERSION_4`) and a native popup menu that follows the light or dark mode of Windows.
 
-2. **One Thread, One Message Loop** - Everything Awake reacts to arrives as a window message on the main thread: tray input, timers (`SetCoalescableTimer`), power and session events, and the kernel objects it waits on. The exit event of the PowerToys runner, the process Awake is bound to and the change notification of the settings folder are thread pool waits (`CreateThreadpoolWait`) whose callbacks only post a message, so no thread of Awake's own sits blocked. The messages Awake posts to itself carry a key only this process knows, and a tray notification has to name Awake's icon, so a message from another program is not taken for either.
+2. **One Thread, One Message Loop** - Tray input, timers, power and session events, the exit event of the PowerToys runner, the process Awake is bound to, changes in the settings folder and keys in the console window all arrive in the message loop of the one thread. Awake sleeps until one of them does.
 
-3. **Small Startup** - Awake reads and writes `settings.json` with a JSON reader and writer of its own, parses the usual command lines itself, reads group policy from the registry and writes the shared PowerToys log format directly. It loads none of the PowerToys settings, interop or logging libraries, and System.CommandLine only for `--help`, errors and unusual command lines. Each of these pieces has unit tests that hold it against the library it stands in for. Work nothing waits for (the console window, telemetry, log cleanup) is done after the tray icon is up.
-
-4. **Nothing Waits That Does Not Have To**
-   - A choice made in the tray menu, or a timer that runs out, takes effect first and is written to `settings.json` afterwards. When the file is busy the write is tried again for half a second, and after that whenever the settings are next needed; until it succeeds Awake goes by its own settings, not by the file.
-   - The settings file is read when its folder reports a change, not each time the settings are needed. When another program holds the file so that a change cannot be read, Awake tries again for about a third of a second, and after that whenever the settings are next needed.
-   - The tray menu is put together when the pointer reaches the icon, along with what only the first menu of a process waits for (the font of the menus). The menu is kept until the settings it shows change. A click acts on what the menu showed, also when the settings file changed while the menu was open.
-   - Where the icon sits among the hidden icons is something only Explorer knows; Awake remembers the answer once Explorer has given the same one twice.
-
-5. **Dual-Mode Operation**
+3. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
    - Integrated: PowerToys settings file + process binding
 
-6. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
+4. **Process Binding** - The `--pid` parameter keeps the system awake only while a target process runs, with auto-exit when the parent PowerToys runner terminates.
 
-7. **Clean Exit and Restart** - Awake exits on the runner's exit event, when the process it is bound to ends, on `WM_CLOSE` and when the session ends. It gives up the mutex that makes it the only Awake of the session before it does anything else, and an Awake that finds the mutex taken waits up to 250 ms for it: PowerToys turning Awake off and on again gets the new Awake, not a message that one is running already.
+5. **Restart** - The module interface signals the exit event and waits until Awake has ended. When PowerToys itself restarts, the new Awake waits up to 250 ms for the previous one.
+
+6. **One List of Choices** - The tray menu and the console window both show what `Manager.Choices` contains.
+
+7. **Native AOT** - The installer ships Awake as a native executable. See [Building](#building).
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `Program.cs` | Entry point, startup sequence & exit paths |
-| `Core/Manager.cs` | Keep-awake modes, timers & state |
+| `Program.cs` | Entry point, startup and exit |
+| `CommandLine.cs` | The arguments and their validation |
+| `Core/GroupPolicy.cs` | The policies that can turn Awake off |
+| `Core/Manager.cs` | Keep-awake modes, timer and state |
 | `Core/PowerRequest.cs` | The power request |
-| `Core/TrayHelper.cs` | Message window, tray icon & menu |
-| `Core/Settings/SettingsController.cs` | Reads, watches & writes the settings file |
-| `Core/Settings/SettingsSerializer.cs` | The format of the settings file |
-| `Core/FastArgumentParser.cs`, `Core/CommandLineFallback.cs` | CLI parsing: the usual forms directly, everything else through System.CommandLine |
-| `Core/Logger.cs` | Buffered log in the shared PowerToys format |
-| `Core/Models/` | Awake's own types: modes, tray commands, timers |
+| `Core/MessageLoop.cs` | The hidden window and the message loop |
+| `Core/SettingsFile.cs` | Reads, watches and writes the settings file |
+| `Core/Logger.cs` | The log, in the file that PowerToys has for Awake |
+| `Core/TrayIcon.cs`, `Core/TrayMenu.cs` | Tray icon and menu |
+| `Core/ConsoleView.cs` | The console window |
+| `Core/Models/` | Awake's own types: the choices and their commands |
 | `Core/Native/Bridge.cs`, `Core/Native/Constants.cs` | Win32 functions and constants |
 | `Core/Native/<library>/` | Win32 structures and enumerations, by the library that uses them |
-| `Core/Native/MenuTheme.cs` | Dark menus |
-| `Core/Native/NativeWait.cs` | Thread pool waits that post to the message loop |
 
 ## Building
 
@@ -145,20 +146,17 @@ msbuild Awake\Awake.csproj /p:Configuration=Release /p:Platform=x64
 
 ### Native AOT
 
-The installer ships Awake as a native executable, compiled ahead of time. The commands above make the managed build, which takes less time and is easier to debug. To make what ships, publish Awake; the native executable replaces the managed build in the output folder:
+The commands above make a managed build, which takes less time and is easier to debug. To make what the installer ships, publish Awake. The native executable replaces the managed build in the output folder:
 
 ```powershell
 msbuild Awake\Awake.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:PublishProfile=InstallationPublishProfile
 ```
 
-It needs only the icons in `Assets\Awake` next to it, starts in less than half the time and uses less memory.
-
 ## Dependencies
 
-- **System.CommandLine** - Help, error messages and uncommon command lines
+- **System.CommandLine** - Command-line parsing
 - **PowerToys.ManagedTelemetry** - Telemetry events
-
-`Awake.UnitTests` additionally references **PowerToys.ManagedCommon**, **PowerToys.Settings.UI.Lib** and **PowerToys.Interop**: Awake itself no longer loads them, and the tests compare its own settings, log, policy and constant handling with theirs.
+- `AwakeProperties` and `AwakeMode` from **PowerToys.Settings.UI.Lib**, linked as source files: the rest of the library is not needed
 
 ## Configuration
 
@@ -167,7 +165,7 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
 
-Logs are written to `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\<version>\`, in the shared PowerToys format. Entries are collected in memory and written when Awake is done with what it was doing; errors are written right away, and everything is before Awake exits.
+Awake follows changes to this file. Its log is `%LOCALAPPDATA%\Microsoft\PowerToys\Awake\Logs\awake-log_<date>.log`.
 
 ## Known Limitations
 
@@ -193,4 +191,5 @@ Per [Microsoft's documentation](https://learn.microsoft.com/en-us/windows/win32/
 
 The module emits telemetry events for:
 - Keep-awake mode changes (indefinite, timed, expirable, passive)
+- Commands on the command line, by name, and whether they worked
 - Privacy-compliant event tagging via `Microsoft.PowerToys.Telemetry`

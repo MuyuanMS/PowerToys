@@ -26,40 +26,24 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
-  <!-- Awake formats and parses dates with the globalization support Windows has built in (NLS)
-       instead of loading ICU, which takes 10 to 35 ms to get going the first time a date is
-       formatted or parsed. Dates then also look the way Windows itself shows them. -->
+  <!-- Windows formats dates and numbers itself. Loading ICU for that takes 13 ms of every start. -->
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" Trim="true" />
   </ItemGroup>
 
-  <!-- Awake needs no background garbage collection for the few kilobytes it allocates. Without
-       it the runtime does not create a thread for it. -->
-  <PropertyGroup>
-    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-  </PropertyGroup>
-
-  <!-- Awake ships as a native executable: the installer publishes this project, which compiles it
-       ahead of time (see InstallationPublishProfile.pubxml). A plain build makes the managed
-       executable, which takes less time to build and is easier to debug. -->
+  <!-- The installer publishes this project as a native executable. A plain build stays managed: it is quicker and easier to debug. -->
   <PropertyGroup>
     <PublishAot>true</PublishAot>
     <PublishSingleFile>false</PublishSingleFile>
-    <!-- Measured: the smaller executable starts as fast as the one optimized for speed, or faster. -->
     <OptimizationPreference>Size</OptimizationPreference>
-    <!-- As in the C++ binaries of PowerToys. Native AOT leaves it out by default. -->
     <ControlFlowGuard>Guard</ControlFlowGuard>
-    <!-- Telemetry events are written through an EventSource, which Native AOT leaves out as well. -->
+    <!-- Telemetry needs it, and Native AOT leaves it out by default. -->
     <EventSourceSupport>true</EventSourceSupport>
-    <!-- Common.Dotnet.AotCompatibility.props is not imported, because it turns on the CsWinRT
-         optimizer, and that brings in the WinRT runtime. Awake does not use WinRT. -->
-    <CsWinRTAotOptimizerEnabled>false</CsWinRTAotOptimizerEnabled>
-    <!-- The linker writes to obj, not to a folder "native" in the output folder all projects share. -->
+    <!-- Not in the output folder, which all projects share. -->
     <NativeOutputPath>$(BaseIntermediateOutputPath)$(Platform)\$(Configuration)\native\</NativeOutputPath>
   </PropertyGroup>
 
-  <!-- Awake is published into the output folder. What the build put there and the native
-       executable has built in is removed, so that the installer does not pick it up. -->
+  <!-- Publishing goes to the output folder: the installer must not pick up the managed files a build left there. -->
   <Target Name="RemoveManagedAwake" AfterTargets="Publish">
     <ItemGroup>
       <ManagedAwakeFile Include="$(PublishDir)$(AssemblyName).dll;$(PublishDir)$(AssemblyName).deps.json;$(PublishDir)$(AssemblyName).runtimeconfig.json;$(PublishDir)*\$(AssemblyName).resources.dll" />
@@ -67,20 +51,14 @@
     <Delete Files="@(ManagedAwakeFile)" />
   </Target>
 
-  <!-- A build copies the managed executable only over an older one, and a published one is newer.
-       With Awake's assembly gone from the output folder, the executable there is a published one. -->
+  <!-- A build does not replace a newer executable, which a published one is. -->
   <Target Name="RemoveNativeAwake" BeforeTargets="BeforeBuild" Condition="!Exists('$(OutDir)$(AssemblyName).dll')">
     <Delete Files="$(OutDir)$(AssemblyName).exe" />
   </Target>
 
   <ItemGroup>
-    <None Remove="Assets\Awake\Awake.ico" />
-    <None Remove="Assets\Awake\disabled.ico" />
-    <None Remove="Assets\Awake\expirable.ico" />
-    <None Remove="Assets\Awake\indefinite.ico" />
-    <None Remove="Assets\Awake\normal.ico" />
-    <None Remove="Assets\Awake\scheduled.ico" />
-    <None Remove="Assets\Awake\timed.ico" />
+    <None Remove="Assets\Awake\*.ico" />
+    <Content Include="Assets\Awake\*.ico" CopyToOutputDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>
@@ -89,6 +67,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\common\ManagedTelemetry\Telemetry\ManagedTelemetry.csproj" />
+  </ItemGroup>
+
+  <!-- What Awake needs of the settings library, without the rest of it. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\Attributes\CmdConfigureIgnoreAttribute.cs" Link="Shared\CmdConfigureIgnoreAttribute.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeMode.cs" Link="Shared\AwakeMode.cs" />
+    <Compile Include="..\..\..\settings-ui\Settings.UI.Library\AwakeProperties.cs" Link="Shared\AwakeProperties.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -100,30 +85,6 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="Assets\Awake\Awake.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\disabled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\expirable.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\indefinite.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\normal.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\scheduled.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Assets\Awake\timed.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
   </ItemGroup>
 
   <ItemGroup>

@@ -21,13 +21,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Awake\Awake.csproj" />
-  </ItemGroup>
-
-  <!-- What Awake's own, lighter copies are held against: the settings types and their JSON, the log location and
-       format, and the constants shared with the rest of PowerToys. Awake itself references none of these. -->
-  <ItemGroup>
-    <ProjectReference Include="..\..\..\common\interop\PowerToys.Interop.vcxproj" />
     <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
-    <ProjectReference Include="..\..\..\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
   </ItemGroup>
 </Project>
